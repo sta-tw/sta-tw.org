@@ -72,8 +72,6 @@ export default function VerificationForm({
     const currentSchool = accountSchools.find(
         (school) => school.id === schoolDirectoryID && school.school_type === "senior_high"
     );
-    const currentStudentNeedsSchemaUpdate = identityType === "student";
-
     function handleFile(selected: File) {
         const extension = `.${selected.name.split(".").pop()?.toLowerCase()}`;
         let error: string | undefined;
@@ -85,7 +83,6 @@ export default function VerificationForm({
 
     async function handleSubmit(event: FormEvent) {
         event.preventDefault();
-        if (currentStudentNeedsSchemaUpdate) return;
         const school = findSchoolByName(schools.schools, schoolName);
         const next: Partial<Record<FieldName, string>> = {
             identity: identityType ? undefined : "請選擇申請的身分別。",
@@ -155,11 +152,6 @@ export default function VerificationForm({
                               ? `學校清單載入失敗：${schools.error}`
                               : undefined)
                     }
-                    hint={
-                        currentStudentNeedsSchemaUpdate
-                            ? "正式資料庫尚未套用應屆生高中職欄位更新；這份申請暫時無法送出。"
-                            : undefined
-                    }
                 >
                     {identityType === "student" ? (
                         <Select
@@ -216,7 +208,7 @@ export default function VerificationForm({
             </Field>
 
             <div className="flex flex-wrap items-center gap-3">
-                <Button type="submit" disabled={submitting || currentStudentNeedsSchemaUpdate}>
+                <Button type="submit" disabled={submitting}>
                     {submitting ? "提交中…" : "提交審核"}
                 </Button>
                 {onCancel && (
