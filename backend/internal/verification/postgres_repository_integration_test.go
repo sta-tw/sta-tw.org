@@ -23,9 +23,12 @@ func TestEmailChallengeConsumePromotesAccountAtomically(t *testing.T) {
 	school := dbtest.AnySchoolCode(t, ctx, pool)
 
 	req, err := repo.CreateEmailRequest(ctx, account, CreateRequestInput{
-		AcademicYear: 114,
-		SchoolCode:   school,
-		SchoolEmail:  "s@example.edu.tw",
+		AcademicYear:   114,
+		SchoolCode:     school,
+		SchoolEmail:    "s@example.edu.tw",
+		IdentityType:   "student",
+		DocumentType:   "other",
+		AcademicFields: []string{},
 	}, []byte("cipher"), []byte("lookup-"+account.String()))
 	if err != nil {
 		t.Fatalf("CreateEmailRequest: %v", err)

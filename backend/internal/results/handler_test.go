@@ -55,6 +55,7 @@ func TestRegisterRoutesContainsOnlyCoreResultPaths(t *testing.T) {
 		path   string
 	}{
 		{http.MethodGet, "/api/v1/applications/00000000-0000-0000-0000-000000000001/result"},
+		{http.MethodGet, "/api/v1/applications/00000000-0000-0000-0000-000000000001/result/board"},
 		{http.MethodGet, "/api/v1/applications/00000000-0000-0000-0000-000000000001/inquiries"},
 		{http.MethodPut, "/api/v1/applications/00000000-0000-0000-0000-000000000001/candidate-number"},
 		{http.MethodPut, "/api/v1/applications/00000000-0000-0000-0000-000000000001/willingness"},
@@ -73,14 +74,39 @@ func TestRegisterRoutesContainsOnlyCoreResultPaths(t *testing.T) {
 	}
 }
 
+func TestBoardEntryIsAnonymous(t *testing.T) {
+	rank := 3
+	value := int16(80)
+	entries := []BoardEntry{
+		{Label: BoardLabel(ResultStatusAdmitted, &rank), ResultStatus: ResultStatusAdmitted, Registered: true, Willingness: &value},
+		{Label: BoardLabel(ResultStatusWaitlisted, &rank), ResultStatus: ResultStatusWaitlisted, IsMe: true},
+	}
+	recorder := httptest.NewRecorder()
+	writeResultJSON(recorder, http.StatusOK, map[string]any{"data": entries})
+	body := recorder.Body.String()
+	want := `{"data":[{"label":"正取","result_status":"admitted","registered":true,"willingness":80,"is_me":false},{"label":"備取 3","result_status":"waitlisted","registered":false,"is_me":true}]}`
+	if strings.TrimSpace(body) != want {
+		t.Fatalf("board body = %s, want %s", body, want)
+	}
+	for _, forbidden := range []string{"candidate", "masked_name", "account", `"id"`} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("board body leaks %q: %s", forbidden, body)
+		}
+	}
+}
+
 type routeProbeRepository struct{}
 
-func (*routeProbeRepository) SetCandidateNumber(context.Context, uuid.UUID, uuid.UUID, []byte, []byte, string) error {
+func (*routeProbeRepository) SetCandidateNumber(context.Context, uuid.UUID, uuid.UUID, []byte, []byte, bool, []byte, string) error {
 	return nil
 }
 
 func (*routeProbeRepository) GetReport(context.Context, uuid.UUID, uuid.UUID) (Report, error) {
 	return Report{}, nil
+}
+
+func (*routeProbeRepository) GetBoard(context.Context, uuid.UUID, uuid.UUID) ([]BoardEntry, error) {
+	return nil, nil
 }
 
 func (*routeProbeRepository) ListInquiries(context.Context, uuid.UUID, uuid.UUID) ([]Inquiry, error) {
