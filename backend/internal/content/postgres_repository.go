@@ -703,6 +703,9 @@ func (r *PostgresRepository) AdminListExperienceRevisions(ctx context.Context, s
 	if err := rows.Err(); err != nil {
 		return nil, "", err
 	}
+	if err := r.attachRevisionTags(ctx, result); err != nil {
+		return nil, "", err
+	}
 	var next string
 	if n := len(result); n > 0 {
 		last := result[n-1]
@@ -745,7 +748,47 @@ func (r *PostgresRepository) AdminGetExperienceRevision(ctx context.Context, rev
 	if err != nil {
 		return AdminExperienceRevision{}, err
 	}
-	return item, nil
+	items := []AdminExperienceRevision{item}
+	if err := r.attachRevisionTags(ctx, items); err != nil {
+		return AdminExperienceRevision{}, err
+	}
+	return items[0], nil
+}
+
+// attachRevisionTags fills each moderated revision's own tags, which can
+// differ from the tags of the currently published revision.
+func (r *PostgresRepository) attachRevisionTags(ctx context.Context, items []AdminExperienceRevision) error {
+	revisionIDs := make([]uuid.UUID, 0, len(items))
+	for i := range items {
+		revisionIDs = append(revisionIDs, items[i].ID)
+		items[i].Tags = []string{}
+	}
+	if len(revisionIDs) == 0 {
+		return nil
+	}
+	rows, err := r.pool.Query(ctx, `SELECT revision_id, tag FROM experience_revision_tags WHERE revision_id = ANY($1::uuid[]) ORDER BY tag`, revisionIDs)
+	if err != nil {
+		return fmt.Errorf("admin experience revision tags: %w", err)
+	}
+	defer rows.Close()
+	byRevision := make(map[uuid.UUID][]string, len(items))
+	for rows.Next() {
+		var revisionID uuid.UUID
+		var tag string
+		if err := rows.Scan(&revisionID, &tag); err != nil {
+			return err
+		}
+		byRevision[revisionID] = append(byRevision[revisionID], tag)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range items {
+		if tags := byRevision[items[i].ID]; tags != nil {
+			items[i].Tags = tags
+		}
+	}
+	return nil
 }
 
 func (r *PostgresRepository) GetExperience(ctx context.Context, accountID *uuid.UUID, experienceID uuid.UUID) (Experience, error) {

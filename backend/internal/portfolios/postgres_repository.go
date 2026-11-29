@@ -59,7 +59,7 @@ type queryer interface {
 const portfolioSelect = `
 	SELECT p.id, p.account_id, p.academic_year, p.school_name, p.program_name,
 		p.visibility, p.review_status, p.rejection_reason, p.created_at, p.updated_at,
-		a.username, COALESCE(NULLIF(btrim(pr.display_name), ''), a.username),
+		a.username, COALESCE(NULLIF(btrim(pr.display_name), ''), a.username), pr.profile_slug,
 		(SELECT COUNT(*) FROM portfolio_likes l WHERE l.portfolio_id = p.id),
 		EXISTS (SELECT 1 FROM portfolio_likes l WHERE l.portfolio_id = p.id AND l.account_id = $1),
 		EXISTS (SELECT 1 FROM saved_portfolios s WHERE s.portfolio_id = p.id AND s.account_id = $1)
@@ -490,7 +490,7 @@ func listPortfolios(ctx context.Context, q queryer, query string, args ...any) (
 		var year int16
 		if err := rows.Scan(&p.ID, &p.AccountID, &year, &p.SchoolName, &p.ProgramName,
 			&p.Visibility, &p.ReviewStatus, &p.RejectionReason, &p.CreatedAt, &p.UpdatedAt,
-			&p.AuthorUsername, &p.AuthorName, &p.LikeCount, &p.Liked, &p.Saved); err != nil {
+			&p.AuthorUsername, &p.AuthorName, &p.AuthorProfileSlug, &p.LikeCount, &p.Liked, &p.Saved); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan portfolio: %w", err)
 		}

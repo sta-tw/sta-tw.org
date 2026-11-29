@@ -2087,6 +2087,12 @@
           "revision_number": {
             "type": "integer"
           },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "summary": {
             "type": "string",
             "maxLength": 500

@@ -5,6 +5,7 @@ package content
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"testing"
 
@@ -52,7 +53,7 @@ func TestExperienceSummaryAndThumbnail(t *testing.T) {
 	}
 
 	created, err := repo.CreateExperience(ctx, author, CreateExperienceInput{
-		Title: "心得", Body: "內文", Summary: "摘要",
+		Title: "心得", Body: "內文", Summary: "摘要", Tags: []string{"面試", "備審"},
 		Thumbnail: &ExperienceThumbnail{Source: ThumbnailSourceUpload, URL: ThumbnailURL(ownThumb)},
 	})
 	if err != nil {
@@ -100,6 +101,30 @@ func TestExperienceSummaryAndThumbnail(t *testing.T) {
 	}
 	if revision.Summary != "摘要" || revision.Thumbnail != wantUpload {
 		t.Fatalf("admin revision extras = %q %+v", revision.Summary, revision.Thumbnail)
+	}
+	sortedTags := func(tags []string) string {
+		sorted := append([]string(nil), tags...)
+		sort.Strings(sorted)
+		return strings.Join(sorted, ",")
+	}
+	if got := sortedTags(revision.Tags); got != sortedTags([]string{"面試", "備審"}) {
+		t.Fatalf("admin revision tags = %v", revision.Tags)
+	}
+	queue, _, err := repo.AdminListExperienceRevisions(ctx, "pending_review", 20, pagination.Cursor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued := false
+	for _, item := range queue {
+		if item.ID == created.CurrentRevisionID {
+			queued = true
+			if got := sortedTags(item.Tags); got != sortedTags([]string{"面試", "備審"}) {
+				t.Fatalf("admin queue tags = %v", item.Tags)
+			}
+		}
+	}
+	if !queued {
+		t.Fatal("pending revision missing from admin queue")
 	}
 	if _, err := repo.ReviewExperience(ctx, admin, created.CurrentRevisionID, ReviewInput{Approved: true}); err != nil {
 		t.Fatalf("ReviewExperience: %v", err)

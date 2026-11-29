@@ -27,6 +27,13 @@ func TestPortfoliosReviewLifecycle(t *testing.T) {
 	owner := dbtest.InsertStudent(t, ctx, pool)
 	viewer := dbtest.InsertStudent(t, ctx, pool)
 	admin := dbtest.InsertAdmin(t, ctx, pool)
+	slug := "pf-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO account_profiles (account_id, profile_slug) VALUES ($1, $2)
+		ON CONFLICT (account_id) DO UPDATE SET profile_slug = EXCLUDED.profile_slug
+	`, owner, slug); err != nil {
+		t.Fatal(err)
+	}
 
 	portfolioID, itemID := uuid.New(), uuid.New()
 	created, err := repo.Create(ctx, owner, portfolioID, SaveData{
@@ -39,6 +46,9 @@ func TestPortfoliosReviewLifecycle(t *testing.T) {
 	if created.ReviewStatus != StatusDraft || len(created.Items) != 1 {
 		t.Fatalf("created = %+v", created)
 	}
+	if created.AuthorProfileSlug == nil || *created.AuthorProfileSlug != slug {
+		t.Fatalf("author profile slug = %v, want %q", created.AuthorProfileSlug, slug)
+	}
 
 	if _, err := repo.Review(ctx, admin, portfolioID, true, ""); !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("review of draft error = %v, want ErrInvalidState", err)
@@ -48,6 +58,19 @@ func TestPortfoliosReviewLifecycle(t *testing.T) {
 	}
 	if _, err := repo.Review(ctx, owner, portfolioID, true, ""); !errors.Is(err, ErrNotAdmin) {
 		t.Fatalf("non-admin review error = %v, want ErrNotAdmin", err)
+	}
+	queue, err := repo.ListAdmin(ctx, admin, AdminQuery{Status: StatusPendingReview, Limit: 100})
+	if err != nil {
+		t.Fatalf("ListAdmin: %v", err)
+	}
+	listed := false
+	for _, item := range queue {
+		if item.ID == portfolioID {
+			listed = len(item.Items) == 1 && item.AuthorUsername != ""
+		}
+	}
+	if !listed {
+		t.Fatalf("pending portfolio missing items or author in admin queue: %+v", queue)
 	}
 	approved, err := repo.Review(ctx, admin, portfolioID, true, "")
 	if err != nil || approved.ReviewStatus != StatusApproved {

@@ -67,11 +67,14 @@ type Portfolio struct {
 	Items           []Item    `json:"items"`
 	AuthorUsername  string    `json:"author_username"`
 	AuthorName      string    `json:"author_name"`
-	LikeCount       int64     `json:"like_count"`
-	Liked           bool      `json:"liked"`
-	Saved           bool      `json:"saved"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	// AuthorProfileSlug is the author's custom profile URL segment, if set;
+	// public profiles are only addressable by that slug.
+	AuthorProfileSlug *string   `json:"author_profile_slug,omitempty"`
+	LikeCount         int64     `json:"like_count"`
+	Liked             bool      `json:"liked"`
+	Saved             bool      `json:"saved"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 
 	AccountID uuid.UUID `json:"-"`
 }

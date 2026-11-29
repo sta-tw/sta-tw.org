@@ -265,7 +265,7 @@ SCHEMAS: dict[str, dict] = {
     "AdminExperienceRevision": S(
         id=UUID, experience_id=UUID, account_id=UUID, author_username=STR, visibility=STR,
         review_status=STR, rejection_reason=STR, title=STR, body_preview=STR, body=STR,
-        author_type=STR, admission_outcome=STR, revision_number=INT,
+        author_type=STR, admission_outcome=STR, revision_number=INT, tags=ARR(STR),
         summary={"type": "string", "maxLength": 500}, thumbnail=REF("ExperienceThumbnail"),
         created_at=DT, updated_at=DT),
 

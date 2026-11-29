@@ -160,6 +160,7 @@ type AdminExperienceRevision struct {
 	AuthorType       string              `json:"author_type"`
 	AdmissionOutcome string              `json:"admission_outcome"`
 	RevisionNumber   int                 `json:"revision_number"`
+	Tags             []string            `json:"tags"`
 	Summary          string              `json:"summary"`
 	Thumbnail        ExperienceThumbnail `json:"thumbnail"`
 	CreatedAt        time.Time           `json:"created_at"`
