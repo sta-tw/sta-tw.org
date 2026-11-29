@@ -18,8 +18,10 @@ import {
     Users
 } from "lucide-react";
 import {
+    getPreviewMaintenance,
     getRequireAdminMfa,
     getStats,
+    setPreviewMaintenance,
     setRequireAdminMfa,
     type AdminStats,
     type OutboxHealth
@@ -159,6 +161,9 @@ export default function AdminDashboardPage() {
     const [requireMfa, setRequireMfaState] = useState<boolean | null>(null);
     const [mfaToggleBusy, setMfaToggleBusy] = useState(false);
     const [mfaToggleError, setMfaToggleError] = useState<string | null>(null);
+    const [previewMaintenance, setPreviewMaintenanceState] = useState<boolean | null>(null);
+    const [previewBusy, setPreviewBusy] = useState(false);
+    const [previewError, setPreviewError] = useState<string | null>(null);
 
     useEffect(() => {
         let ignore = false;
@@ -168,6 +173,9 @@ export default function AdminDashboardPage() {
                 (cause) =>
                     !ignore && setError(cause instanceof ApiError ? cause.message : "載入失敗")
             );
+        getPreviewMaintenance(mfaCode || undefined)
+            .then((data) => !ignore && setPreviewMaintenanceState(data.value))
+            .catch(() => !ignore && setPreviewError("無法載入預覽入口狀態。"));
         getRequireAdminMfa(mfaCode || undefined)
             .then((data) => !ignore && setRequireMfaState(data.value))
             .catch(() => {
@@ -178,6 +186,20 @@ export default function AdminDashboardPage() {
             ignore = true;
         };
     }, [mfaCode]);
+
+    async function handleTogglePreviewMaintenance() {
+        if (previewMaintenance === null || previewBusy) return;
+        setPreviewBusy(true);
+        setPreviewError(null);
+        try {
+            const result = await setPreviewMaintenance(!previewMaintenance, mfaCode || undefined);
+            setPreviewMaintenanceState(result.value);
+        } catch (cause) {
+            setPreviewError(cause instanceof ApiError ? cause.message : "更新失敗，請稍後再試。");
+        } finally {
+            setPreviewBusy(false);
+        }
+    }
 
     async function handleToggleRequireMfa() {
         if (requireMfa === null || mfaToggleBusy) return;
@@ -278,6 +300,46 @@ export default function AdminDashboardPage() {
                     })}
                 </div>
             </section>
+
+            <Card
+                title="預覽入口（特.tw）"
+                description="開啟維護模式：未登入的訪客看到維護頁，登入後可瀏覽最新預覽版本。關閉：特.tw 與主站相同，顯示穩定版。"
+                actions={
+                    <Button
+                        type="button"
+                        variant={previewMaintenance ? "primary" : "secondary"}
+                        size="sm"
+                        onClick={() => void handleTogglePreviewMaintenance()}
+                        disabled={previewMaintenance === null || previewBusy}
+                        className="whitespace-nowrap"
+                    >
+                        {previewMaintenance === null
+                            ? "載入中…"
+                            : previewBusy
+                              ? "更新中…"
+                              : previewMaintenance
+                                ? "關閉維護模式"
+                                : "開啟維護模式"}
+                    </Button>
+                }
+            >
+                <div className="mt-4 flex flex-col gap-3">
+                    {previewMaintenance !== null && (
+                        <p className="flex flex-wrap items-center gap-2 font-sans text-sm text-copy-muted">
+                            目前狀態：
+                            <StatusBadge
+                                tone={previewMaintenance ? "pending" : "success"}
+                                size="sm"
+                            >
+                                {previewMaintenance
+                                    ? "維護中（登入可看預覽）"
+                                    : "一般模式（與主站相同）"}
+                            </StatusBadge>
+                        </p>
+                    )}
+                    <ErrorText>{previewError}</ErrorText>
+                </div>
+            </Card>
 
             <Card
                 title="系統設定"

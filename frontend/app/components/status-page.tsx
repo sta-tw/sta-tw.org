@@ -1,6 +1,8 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Home } from "lucide-react";
 import { twMerge } from "tailwind-merge";
+import { publicPath } from "../lib/public-path";
 import Button from "./button";
 
 type StatusPageAction = {
@@ -14,6 +16,9 @@ type StatusPageProps = {
     title: string;
     description: string;
     actions?: StatusPageAction[];
+    /** For pages shown without the site navbar: a brand link at the top and
+     * the full viewport height. Points at the given URL. */
+    standaloneBrandHref?: string;
 };
 
 const defaultActions: StatusPageAction[] = [
@@ -25,10 +30,34 @@ export default function StatusPage({
     eyebrow,
     title,
     description,
-    actions = defaultActions
+    actions = defaultActions,
+    standaloneBrandHref
 }: StatusPageProps) {
     return (
-        <main className="relative isolate flex min-h-[calc(100svh-4.5rem)] flex-1 overflow-hidden bg-surface">
+        <main
+            className={twMerge(
+                "relative isolate flex min-h-[calc(100svh-4.5rem)] flex-1 overflow-hidden bg-surface",
+                standaloneBrandHref && "min-h-svh flex-col"
+            )}
+        >
+            {standaloneBrandHref && (
+                <header className="relative z-10 mx-auto w-full max-w-screen-xl px-5 pt-5 sm:px-6 lg:px-16">
+                    <Link
+                        href={standaloneBrandHref}
+                        className="inline-flex items-center gap-3 rounded-[var(--radius-small)] focus-ring"
+                    >
+                        <Image
+                            src={publicPath("/logo.svg")}
+                            alt="S.T.A Logo"
+                            width={32}
+                            height={32}
+                        />
+                        <span className="font-serif text-lg leading-tight tracking-[-0.02em] text-ink sm:text-2xl">
+                            S.T.A<span className="mx-2">|</span>特殊選才資源網
+                        </span>
+                    </Link>
+                </header>
+            )}
             <div
                 aria-hidden
                 className="pointer-events-none absolute -top-24 -left-28 h-[22rem] w-[22rem] rounded-full bg-accent-yellow sm:h-[30rem] sm:w-[30rem] lg:-top-32 lg:-left-36 lg:h-[42rem] lg:w-[42rem]"
@@ -50,7 +79,7 @@ export default function StatusPage({
                 and make it possible.
             </p>
 
-            <section className="relative z-10 mx-auto flex w-full max-w-screen-xl items-center px-5 py-16 sm:px-6 sm:py-20 lg:px-16 lg:py-24">
+            <section className="relative z-10 mx-auto flex w-full max-w-screen-xl flex-1 items-center px-5 py-16 sm:px-6 sm:py-20 lg:px-16 lg:py-24">
                 <div className="flex max-w-3xl min-w-0 flex-col gap-8">
                     <div className="flex flex-col gap-5">
                         <p className="w-fit rounded-full bg-accent-green-strong px-4 py-2 font-sans text-sm font-bold tracking-[0.08em] text-ink uppercase sm:text-base">
