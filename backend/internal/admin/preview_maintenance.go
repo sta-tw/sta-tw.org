@@ -1,0 +1,110 @@
+package admin
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// previewMaintenanceKey is the app_settings row behind the 特.tw preview
+// host's maintenance mode. While it is on, Caddy shows the maintenance page
+// to anyone without a valid session (see GET /api/v1/preview-gate); signed-in
+// users still reach the preview. A missing row counts as on, so a fresh
+// database never exposes the preview by accident.
+const previewMaintenanceKey = "preview_maintenance_mode"
+
+func (h *Handler) previewMaintenanceEnabled(ctx context.Context) (enabled bool, updatedAt *time.Time, isSet bool, err error) {
+	var value string
+	var at time.Time
+	err = h.pool.QueryRow(ctx, `SELECT value, updated_at FROM app_settings WHERE key = $1`, previewMaintenanceKey).Scan(&value, &at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil, false, nil
+	}
+	if err != nil {
+		return true, nil, false, err
+	}
+	return value != "false", &at, true, nil
+}
+
+func (h *Handler) getPreviewMaintenance(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	enabled, updatedAt, isSet, err := h.previewMaintenanceEnabled(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"value": enabled, "is_set": isSet, "updated_at": updatedAt})
+}
+
+func (h *Handler) setPreviewMaintenance(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAdminMutation(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Value bool `json:"value"`
+	}
+	if err := decodeAdminJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "request body is invalid")
+		return
+	}
+	stored := "false"
+	if body.Value {
+		stored = "true"
+	}
+	tx, err := h.pool.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	defer func() { _ = tx.Rollback(r.Context()) }()
+	if _, err := tx.Exec(r.Context(), `
+		INSERT INTO app_settings (key, value, updated_by)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP, updated_by = EXCLUDED.updated_by
+	`, previewMaintenanceKey, stored, session.Session.Account.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	if _, err := tx.Exec(r.Context(), `
+		INSERT INTO audit_log (actor_account_id, action, entity_type, entity_key, after_data, reason)
+		VALUES ($1, 'update', 'app_setting', $2, jsonb_build_object('value', $3::text), 'preview maintenance mode toggled')
+	`, session.Session.Account.ID, previewMaintenanceKey, stored); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"value": body.Value})
+}
+
+// previewGate is Caddy's routing check for the preview host. The status
+// tells Caddy where to send the request; it never returns account data:
+//   - 200: maintenance off — serve the stable site, same as sta-tw.org;
+//   - 204: maintenance on and signed in — serve the preview frontend;
+//   - 401: maintenance on and not signed in — serve the maintenance page
+//     (login and static assets still go to the preview frontend).
+func (h *Handler) previewGate(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	enabled, _, _, err := h.previewMaintenanceEnabled(r.Context())
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	if !enabled {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if _, err := h.auth.Authenticate(r.Context(), r); err != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

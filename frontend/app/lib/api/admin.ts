@@ -348,6 +348,28 @@ export function setRequireAdminMfa(value: boolean, mfaCode?: string) {
     });
 }
 
+export interface PreviewMaintenanceSetting {
+    value: boolean;
+    is_set?: boolean;
+    updated_at?: string | null;
+}
+
+/** GET /api/v1/admin/settings/preview-maintenance — 特.tw preview host. */
+export function getPreviewMaintenance(mfaCode?: string) {
+    return apiFetch<PreviewMaintenanceSetting>("/api/v1/admin/settings/preview-maintenance", {
+        headers: mfaHeader(mfaCode)
+    });
+}
+
+/** POST /api/v1/admin/settings/preview-maintenance */
+export function setPreviewMaintenance(value: boolean, mfaCode?: string) {
+    return apiFetch<PreviewMaintenanceSetting>("/api/v1/admin/settings/preview-maintenance", {
+        method: "POST",
+        body: { value },
+        headers: mfaHeader(mfaCode)
+    });
+}
+
 /** GET /api/v1/admin/settings/mail-reply-template */
 export function getMailReplyTemplate(mfaCode?: string) {
     return apiFetch<{ value: string }>("/api/v1/admin/settings/mail-reply-template", {

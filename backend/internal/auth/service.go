@@ -271,17 +271,16 @@ func (s *Service) IssueEmailVerification(ctx context.Context, accountID uuid.UUI
 		return time.Time{}, err
 	}
 	link := s.publicBaseURL + "/verify-email?token=" + url.QueryEscape(token)
-	textBody := "請在 30 分鐘內點擊以下連結完成 Email 驗證：\n" + link
-	htmlBody := email.ButtonEmail(
-		"確認你的 Email",
-		[]string{"請在 30 分鐘內按下方按鈕，完成 Email 驗證。"},
-		"完成驗證", link,
-	)
+	textBody := "請在 30 分鐘內點擊以下連結完成信箱驗證：\n" + link
+	htmlBody := email.EmailVerificationEmail(email.EmailVerificationEmailData{
+		LogoURL:   s.publicBaseURL + "/logo.svg",
+		VerifyURL: link,
+	})
 	// A new challenge invalidates the previous one. The outbox key therefore
 	// must also change for every challenge; minute-level keys could suppress a
 	// resend while leaving the user with a token that was never delivered.
 	dedupKey := "email-verification:" + accountID.String() + ":" + hex.EncodeToString(HashOpaqueToken(token))
-	if err := s.emailNotifier.EnqueueEmailForAccount(ctx, accountID, dedupKey, "[特殊選才資源網] Email 驗證信", textBody, htmlBody, "email_verification"); err != nil {
+	if err := s.emailNotifier.EnqueueEmailForAccount(ctx, accountID, dedupKey, "[特殊選才資源網] 信箱驗證信", textBody, htmlBody, "email_verification"); err != nil {
 		return time.Time{}, err
 	}
 	return expiresAt, nil
