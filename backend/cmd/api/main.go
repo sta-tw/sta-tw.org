@@ -40,6 +40,7 @@ import (
 	"sta-backend/internal/notifications"
 	"sta-backend/internal/obs"
 	"sta-backend/internal/portfolio"
+	"sta-backend/internal/portfolios"
 	"sta-backend/internal/profile"
 	"sta-backend/internal/publicstats"
 	"sta-backend/internal/results"
@@ -717,6 +718,17 @@ func run(logger *slog.Logger) error {
 		}
 		portfolioHandler.ConfigureDistributedLimiter(distributedLimiter)
 		registrars = append(registrars, portfolioHandler.RegisterRoutes)
+
+		portfoliosRepository, err := portfolios.NewPostgresRepository(databasePool)
+		if err != nil {
+			return err
+		}
+		portfoliosHandler, err := portfolios.NewHandler(authService, portfoliosRepository, blobStore, fileScanner)
+		if err != nil {
+			return err
+		}
+		portfoliosHandler.ConfigureDistributedLimiter(distributedLimiter)
+		registrars = append(registrars, portfoliosHandler.RegisterRoutes)
 
 		profileRepository, err := profile.NewPostgresRepository(databasePool)
 		if err != nil {

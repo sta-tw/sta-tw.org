@@ -49,6 +49,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/saved-programs/{identifier}", h.getSavedProgram)
 	mux.HandleFunc("PUT /api/v1/saved-programs/{identifier}", h.saveProgram)
 	mux.HandleFunc("DELETE /api/v1/saved-programs/{identifier}", h.unsaveProgram)
+	mux.HandleFunc("GET /api/v1/saved-experiences", h.listSavedExperiences)
+	mux.HandleFunc("GET /api/v1/saved-experiences/{experienceID}", h.getSavedExperience)
+	mux.HandleFunc("PUT /api/v1/saved-experiences/{experienceID}", h.saveExperience)
+	mux.HandleFunc("DELETE /api/v1/saved-experiences/{experienceID}", h.unsaveExperience)
 	mux.HandleFunc("GET /api/v1/notifications/preferences", h.getNotificationPreferences)
 	mux.HandleFunc("PUT /api/v1/notifications/preferences", h.putNotificationPreferences)
 	mux.HandleFunc("GET /api/v1/auth/identities", h.listIdentities)
@@ -618,6 +622,109 @@ func (h *Handler) unsaveProgram(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "internal_error", "internal server error")
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) listSavedExperiences(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.session(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	rows, err := h.pool.Query(r.Context(), `SELECT e.id::text, e.visibility, r.id::text, r.title, r.body,
+		r.author_type, r.admission_outcome, r.version_number, e.created_at, e.updated_at, s.created_at,
+		COALESCE((SELECT jsonb_agg(t.tag ORDER BY t.tag) FROM experience_revision_tags t WHERE t.revision_id=r.id),'[]'::jsonb)
+		FROM saved_experiences s JOIN experiences e ON e.id=s.experience_id
+		JOIN experience_revisions r ON r.id=e.current_public_revision_id
+		WHERE s.account_id=$1 AND e.visibility='published' AND r.review_status='approved'
+		ORDER BY s.created_at DESC, e.id DESC`, session.Session.Account.ID)
+	if err != nil {
+		writeError(w, 500, "internal_error", "internal server error")
+		return
+	}
+	defer rows.Close()
+	items := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, revisionID, visibility, title, body, authorType, outcome string
+		var number int
+		var createdAt, updatedAt, savedAt any
+		var tags []byte
+		if err := rows.Scan(&id, &visibility, &revisionID, &title, &body, &authorType, &outcome, &number, &createdAt, &updatedAt, &savedAt, &tags); err != nil {
+			writeError(w, 500, "internal_error", "internal server error")
+			return
+		}
+		var decodedTags []string
+		_ = json.Unmarshal(tags, &decodedTags)
+		items = append(items, map[string]any{"id": id, "visibility": visibility, "current_revision_id": revisionID, "title": title, "body": body, "author_type": authorType, "admission_outcome": outcome, "revision_number": number, "created_at": createdAt, "updated_at": updatedAt, "tags": decodedTags, "saved_at": savedAt})
+	}
+	if rows.Err() != nil {
+		writeError(w, 500, "internal_error", "internal server error")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"data": items})
+}
+
+func (h *Handler) getSavedExperience(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.session(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	experienceID, err := uuid.Parse(r.PathValue("experienceID"))
+	if err != nil {
+		writeError(w, 400, "invalid_experience_id", "experience id is invalid")
+		return
+	}
+	var saved bool
+	err = h.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM saved_experiences WHERE account_id=$1 AND experience_id=$2)`, session.Session.Account.ID, experienceID).Scan(&saved)
+	if err != nil {
+		writeError(w, 500, "internal_error", "internal server error")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"data": map[string]bool{"saved": saved}})
+}
+
+func (h *Handler) saveExperience(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.mutationSession(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	experienceID, err := uuid.Parse(r.PathValue("experienceID"))
+	if err != nil {
+		writeError(w, 400, "invalid_experience_id", "experience id is invalid")
+		return
+	}
+	tag, err := h.pool.Exec(r.Context(), `INSERT INTO saved_experiences(account_id,experience_id)
+		SELECT $1,e.id FROM experiences e JOIN experience_revisions r ON r.id=e.current_public_revision_id
+		WHERE e.id=$2 AND e.visibility='published' AND r.review_status='approved'
+		ON CONFLICT(account_id,experience_id) DO UPDATE SET created_at=saved_experiences.created_at`, session.Session.Account.ID, experienceID)
+	if err != nil {
+		writeError(w, 500, "internal_error", "internal server error")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, 404, "experience_not_found", "experience was not found")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"data": map[string]bool{"saved": true}})
+}
+
+func (h *Handler) unsaveExperience(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.mutationSession(w, r)
+	if !ok {
+		return
+	}
+	experienceID, err := uuid.Parse(r.PathValue("experienceID"))
+	if err != nil {
+		writeError(w, 400, "invalid_experience_id", "experience id is invalid")
+		return
+	}
+	if _, err := h.pool.Exec(r.Context(), `DELETE FROM saved_experiences WHERE account_id=$1 AND experience_id=$2`, session.Session.Account.ID, experienceID); err != nil {
+		writeError(w, 500, "internal_error", "internal server error")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
 }
 

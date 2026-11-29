@@ -861,6 +861,84 @@ func (r *PostgresRepository) GetReport(ctx context.Context, accountID, applicati
 	return report, nil
 }
 
+// GetBoard returns the anonymous admitted/waitlisted board for the program and
+// batch of the application's current published result. It returns ErrNotFound
+// when the application is not the caller's confirmed application and
+// ErrResultUnavailable when no published result is matched to it.
+func (r *PostgresRepository) GetBoard(ctx context.Context, accountID, applicationID uuid.UUID) ([]BoardEntry, error) {
+	var exists bool
+	if err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM applications WHERE id = $1 AND account_id = $2 AND status = 'confirmed')`, applicationID, accountID).Scan(&exists); err != nil {
+		return nil, fmt.Errorf("check board application: %w", err)
+	}
+	if !exists {
+		return nil, ErrNotFound
+	}
+	rows, err := r.pool.Query(ctx, `
+		WITH target AS (
+			SELECT r.batch_id, r.academic_year, r.school_code, r.program_code
+			FROM official_results r
+			JOIN official_result_batches b ON b.id = r.batch_id AND b.status = $3
+			JOIN applications a ON a.id = r.application_id AND a.account_id = $1 AND a.status = 'confirmed'
+			WHERE r.application_id = $2
+			ORDER BY b.imported_at DESC
+			LIMIT 1
+		)
+		SELECT f.result_status, f.official_rank,
+		       f.application_id IS NOT NULL,
+		       CASE WHEN EXISTS (SELECT 1 FROM willingness_response_events e WHERE e.official_result_id = f.id)
+		            THEN COALESCE(p.willingness_values[(f.willingness_index + 1)]::int, -1)
+		            ELSE -1 END,
+		       f.application_id IS NOT DISTINCT FROM $2::uuid
+		FROM target t
+		JOIN official_results f ON f.batch_id = t.batch_id AND f.academic_year = t.academic_year
+		  AND f.school_code = t.school_code AND f.program_code = t.program_code
+		JOIN academic_programs p ON p.academic_year = f.academic_year
+		  AND p.school_code = f.school_code AND p.program_code = f.program_code
+		WHERE f.result_status IN ('admitted', 'waitlisted')
+		ORDER BY f.willingness_index NULLS LAST,
+		         CASE WHEN f.result_status = 'admitted' THEN 0 ELSE 1 END,
+		         f.official_rank NULLS LAST, f.id
+	`, accountID, applicationID, ResultBatchStatusPublished)
+	if err != nil {
+		return nil, fmt.Errorf("get result board: %w", err)
+	}
+	defer rows.Close()
+	entries := make([]BoardEntry, 0)
+	for rows.Next() {
+		var entry BoardEntry
+		var officialRank *int
+		var willingness int
+		if err := rows.Scan(&entry.ResultStatus, &officialRank, &entry.Registered, &willingness, &entry.IsMe); err != nil {
+			return nil, fmt.Errorf("scan result board row: %w", err)
+		}
+		entry.Label = BoardLabel(entry.ResultStatus, officialRank)
+		if willingness >= 0 {
+			value := int16(willingness)
+			entry.Willingness = &value
+		}
+		entries = append(entries, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate result board: %w", err)
+	}
+	if len(entries) == 0 {
+		var found bool
+		if err := r.pool.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM official_results r
+				JOIN official_result_batches b ON b.id = r.batch_id AND b.status = $2
+				WHERE r.application_id = $1
+			)
+		`, applicationID, ResultBatchStatusPublished).Scan(&found); err != nil {
+			return nil, fmt.Errorf("check board result: %w", err)
+		}
+		if !found {
+			return nil, ErrResultUnavailable
+		}
+	}
+	return entries, nil
+}
+
 func (r *PostgresRepository) ListInquiries(ctx context.Context, accountID, applicationID uuid.UUID) ([]Inquiry, error) {
 	var exists bool
 	if err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM applications WHERE id = $1 AND account_id = $2 AND status = 'confirmed')`, applicationID, accountID).Scan(&exists); err != nil {

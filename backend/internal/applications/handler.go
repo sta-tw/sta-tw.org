@@ -46,6 +46,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/applications", h.list)
 	mux.HandleFunc("POST /api/v1/applications", h.create)
 	mux.HandleFunc("POST /api/v1/applications/service-tickets", h.createTicket)
+	mux.HandleFunc("PUT /api/v1/applications/preferences", h.setPreferences)
 	mux.HandleFunc("GET /api/v1/admin/applications/service-tickets", h.listOpenTickets)
 	mux.HandleFunc("POST /api/v1/admin/applications/service-tickets/{ticketID}/review", h.reviewTicket)
 }
@@ -116,6 +117,46 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeApplicationJSON(w, http.StatusCreated, map[string]any{"data": applications})
+}
+
+func (h *Handler) setPreferences(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireVerified(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	var input PreferencesInput
+	if err := decodeApplicationJSON(r, &input); err != nil || !validPreferenceIDs(input.ApplicationIDs) {
+		writeApplicationError(w, http.StatusBadRequest, "invalid_preferences", "application preferences are invalid")
+		return
+	}
+	if err := h.repository.SetPreferences(r.Context(), session.Session.Account.ID, input.ApplicationIDs); err != nil {
+		if errors.Is(err, ErrInvalidPreferences) {
+			writeApplicationError(w, http.StatusBadRequest, "invalid_preferences", "application preferences are invalid")
+			return
+		}
+		writeApplicationError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func validPreferenceIDs(ids []uuid.UUID) bool {
+	if len(ids) == 0 || len(ids) > MaxPreferences {
+		return false
+	}
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil {
+			return false
+		}
+		if _, exists := seen[id]; exists {
+			return false
+		}
+		seen[id] = struct{}{}
+	}
+	return true
 }
 
 func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request) {
@@ -277,6 +318,7 @@ type applicationError struct {
 }
 
 func writeApplicationJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)

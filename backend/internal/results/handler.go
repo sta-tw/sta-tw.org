@@ -50,6 +50,7 @@ func (h *ImportHandler) RegisterRoutes(mux *http.ServeMux) {
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/applications/{applicationID}/result", h.getReport)
+	mux.HandleFunc("GET /api/v1/applications/{applicationID}/result/board", h.getBoard)
 	mux.HandleFunc("GET /api/v1/applications/{applicationID}/inquiries", h.listInquiries)
 	mux.HandleFunc("PUT /api/v1/applications/{applicationID}/candidate-number", h.setCandidateNumber)
 	mux.HandleFunc("PUT /api/v1/applications/{applicationID}/willingness", h.setWillingness)
@@ -243,6 +244,31 @@ func (h *Handler) getReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeResultJSON(w, http.StatusOK, map[string]any{"data": report})
+}
+
+func (h *Handler) getBoard(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireVerified(w, r, false)
+	if !ok {
+		return
+	}
+	applicationID, err := parseApplicationID(r)
+	if err != nil {
+		writeResultError(w, http.StatusBadRequest, "invalid_application_id", "application id is invalid")
+		return
+	}
+	board, err := h.repository.GetBoard(r.Context(), session.Session.Account.ID, applicationID)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		writeResultError(w, http.StatusNotFound, "not_found", "application not found")
+		return
+	case errors.Is(err, ErrResultUnavailable):
+		writeResultError(w, http.StatusNotFound, "result_not_found", "official result is not available")
+		return
+	case err != nil:
+		writeResultError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	writeResultJSON(w, http.StatusOK, map[string]any{"data": board})
 }
 
 func (h *Handler) setCandidateNumber(w http.ResponseWriter, r *http.Request) {

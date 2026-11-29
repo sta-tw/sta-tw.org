@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -22,6 +23,7 @@ var (
 	ErrInvalidStatus      = errors.New("invalid result status")
 	ErrAdminRequired      = errors.New("administrator role is required")
 	ErrInvalidWillingness = errors.New("willingness must be 0, 20, 40, 60, 80, or 100")
+	ErrResultUnavailable  = errors.New("published result is not available")
 )
 
 var validWillingness = map[int16]struct{}{0: {}, 20: {}, 40: {}, 60: {}, 80: {}, 100: {}}
@@ -57,6 +59,27 @@ type Report struct {
 	CurrentWillingness    *int16    `json:"current_willingness,omitempty"`
 	CandidateNumberLast4  string    `json:"candidate_number_last4,omitempty"`
 	CandidateNumberSet    bool      `json:"candidate_number_set"`
+}
+
+// BoardEntry is one anonymous row of a program's published result board.
+// It intentionally carries no candidate number, name, account, or row ID.
+type BoardEntry struct {
+	Label        string `json:"label"`
+	ResultStatus string `json:"result_status"`
+	Registered   bool   `json:"registered"`
+	Willingness  *int16 `json:"willingness,omitempty"`
+	IsMe         bool   `json:"is_me"`
+}
+
+// BoardLabel renders the public label for a board row.
+func BoardLabel(status string, officialRank *int) string {
+	if status == ResultStatusAdmitted {
+		return "正取"
+	}
+	if officialRank != nil {
+		return "備取 " + strconv.Itoa(*officialRank)
+	}
+	return "備取"
 }
 
 type CandidateNumberInput struct {
@@ -267,6 +290,7 @@ func validBatchStatus(status string) bool {
 type Repository interface {
 	SetCandidateNumber(context.Context, uuid.UUID, uuid.UUID, []byte, []byte, bool, []byte, string) error
 	GetReport(context.Context, uuid.UUID, uuid.UUID) (Report, error)
+	GetBoard(context.Context, uuid.UUID, uuid.UUID) ([]BoardEntry, error)
 	ListInquiries(context.Context, uuid.UUID, uuid.UUID) ([]Inquiry, error)
 	SetWillingness(context.Context, uuid.UUID, uuid.UUID, int16, *uuid.UUID) (WillingnessResponse, error)
 }

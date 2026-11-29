@@ -18,6 +18,7 @@ type eraseReport struct {
 	RowCounts   map[string]int64 `json:"row_counts"`
 	StorageKeys struct {
 		Portfolio          []string `json:"portfolio_files"`
+		PortfolioItems     []string `json:"portfolio_items"`
 		VerificationDocs   []string `json:"verification_documents"`
 		SupportAttachments []string `json:"support_attachments"`
 	} `json:"storage_keys_to_delete_out_of_band"`
@@ -36,6 +37,11 @@ func eraseAccount(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, reason 
 
 	report.StorageKeys.Portfolio, err = collectKeys(ctx, tx,
 		`SELECT f.storage_key FROM portfolio_files f JOIN portfolio_projects p ON p.id = f.project_id WHERE p.account_id = $1`, id)
+	if err != nil {
+		return nil, err
+	}
+	report.StorageKeys.PortfolioItems, err = collectKeys(ctx, tx,
+		`SELECT i.storage_key FROM portfolio_items i JOIN portfolios p ON p.id = i.portfolio_id WHERE p.account_id = $1`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -81,6 +87,13 @@ func eraseAccount(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, reason 
 		{"experience_revisions.redacted", `UPDATE experience_revisions SET body = '[erased]', title = '[erased]' WHERE experience_id IN (SELECT id FROM experiences WHERE author_account_id = $1)`},
 		// Portfolio: hide files and scrub the user-supplied filename.
 		{"portfolio_files.redacted", `UPDATE portfolio_files SET status = 'unpublished', original_file_name = '[erased]' WHERE project_id IN (SELECT id FROM portfolio_projects WHERE account_id = $1)`},
+		// Portfolio v2: the files are removed out of band, so drop the rows
+		// (items, likes and bookmarks cascade) plus the account's own likes
+		// and bookmarks on other portfolios.
+		{"portfolios.deleted", `DELETE FROM portfolios WHERE account_id = $1`},
+		{"portfolio_likes.deleted", `DELETE FROM portfolio_likes WHERE account_id = $1`},
+		{"saved_portfolios.deleted", `DELETE FROM saved_portfolios WHERE account_id = $1`},
+		{"saved_experiences.deleted", `DELETE FROM saved_experiences WHERE account_id = $1`},
 	}
 	for _, s := range steps {
 		tag, err := tx.Exec(ctx, s.sql, id)

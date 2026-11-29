@@ -87,6 +87,64 @@ func (r *PostgresRepository) ListByAccount(ctx context.Context, accountID uuid.U
 	return result, nil
 }
 
+// SetPreferences replaces the account's complete preference ranking. Every
+// listed application must be the caller's confirmed application with a
+// candidate number on file; unlisted applications lose their rank.
+func (r *PostgresRepository) SetPreferences(ctx context.Context, accountID uuid.UUID, applicationIDs []uuid.UUID) error {
+	if len(applicationIDs) == 0 || len(applicationIDs) > MaxPreferences {
+		return ErrInvalidPreferences
+	}
+	seen := make(map[uuid.UUID]struct{}, len(applicationIDs))
+	for _, id := range applicationIDs {
+		if _, exists := seen[id]; exists {
+			return ErrInvalidPreferences
+		}
+		seen[id] = struct{}{}
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin preference transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	// Lock all of the account's applications so concurrent rankings serialize
+	// instead of tripping the partial unique index.
+	if _, err := tx.Exec(ctx, `SELECT id FROM applications WHERE account_id = $1 ORDER BY id FOR UPDATE`, accountID); err != nil {
+		return fmt.Errorf("lock applications for preferences: %w", err)
+	}
+	var eligible int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*)::int FROM applications
+		WHERE account_id = $1 AND id = ANY($2::uuid[])
+		  AND status = 'confirmed' AND candidate_number_lookup_hash IS NOT NULL
+	`, accountID, applicationIDs).Scan(&eligible); err != nil {
+		return fmt.Errorf("check preference applications: %w", err)
+	}
+	if eligible != len(applicationIDs) {
+		return ErrInvalidPreferences
+	}
+	if _, err := tx.Exec(ctx, `UPDATE applications SET preference_rank = NULL WHERE account_id = $1 AND preference_rank IS NOT NULL`, accountID); err != nil {
+		return fmt.Errorf("clear application preferences: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE applications a
+		SET preference_rank = ranked.ordinality::smallint
+		FROM unnest($2::uuid[]) WITH ORDINALITY AS ranked(id, ordinality)
+		WHERE a.id = ranked.id AND a.account_id = $1
+	`, accountID, applicationIDs); err != nil {
+		return fmt.Errorf("write application preferences: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO audit_log (actor_account_id, action, entity_type, entity_key, after_data, reason)
+		VALUES ($1, 'set_preferences', 'account', $2, jsonb_build_object('ranked_count', $3::int), 'user updated application preferences')
+	`, accountID, accountID.String(), len(applicationIDs)); err != nil {
+		return fmt.Errorf("audit application preferences: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit preference transaction: %w", err)
+	}
+	return nil
+}
+
 func (r *PostgresRepository) CreateServiceTicket(ctx context.Context, accountID uuid.UUID, identifier admissions.ProgramIdentifier, reason string) (ServiceTicket, error) {
 	var ticket ServiceTicket
 	var idText string
@@ -220,7 +278,7 @@ func (r *PostgresRepository) IsAdmin(ctx context.Context, accountID uuid.UUID) (
 const applicationSelect = `
 	SELECT a.id::text, a.academic_year, a.school_code, s.school_name,
 	       a.program_code, p.admission_program_name, p.program_identifier,
-	       a.status, a.locked_at
+	       a.status, a.locked_at, a.candidate_number_last4, a.preference_rank
 	FROM applications a
 	JOIN academic_programs p ON p.academic_year = a.academic_year
 	  AND p.school_code = a.school_code AND p.program_code = a.program_code
@@ -250,11 +308,16 @@ func loadApplication(ctx context.Context, queryer interface {
 func scanApplication(row applicationRowScanner) (Application, error) {
 	var result Application
 	var idText string
+	var preferenceRank *int16
 	err := row.Scan(&idText, &result.AcademicYear, &result.SchoolCode, &result.SchoolName,
 		&result.ProgramCode, &result.ProgramName, &result.ProgramIdentifier,
-		&result.Status, &result.LockedAt)
+		&result.Status, &result.LockedAt, &result.CandidateNumberLast4, &preferenceRank)
 	if err != nil {
 		return Application{}, err
+	}
+	if preferenceRank != nil {
+		value := int(*preferenceRank)
+		result.PreferenceRank = &value
 	}
 	result.ID, err = uuid.Parse(idText)
 	if err != nil {

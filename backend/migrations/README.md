@@ -53,6 +53,9 @@
 - `000093_account_identity_labels.sql`：將學校身份驗證狀態與身份類別分欄保存。
 - `000094_application_candidate_name.sql`：加密保存查榜交叉比對使用的考生姓名。
 - `000096_verification_current_student_high_school.sql`：讓應屆學生以高中職名錄提出文件驗證，不必先填錄取大學。
+- `000097_saved_experiences.sql`：帳號收藏心得文章；文章或帳號刪除時一併移除。
+- `000098_application_preferences.sql`：申請的志願序 `preference_rank`（1–200，同帳號不可重複）。
+- `000099_portfolios_v2.sql`：備審 v2（每校系一份、多個具名 PDF、私人／交換／公開、審核事件、按讚與收藏）；舊 `portfolio_*` 表不變。
 
 正式資料庫目前已套用 000094，000095 尚未套用；本 PR 新增 000096。Migration runner 依版本排序處理，不要求版本連號。
 
