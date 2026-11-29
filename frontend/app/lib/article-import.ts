@@ -3,9 +3,19 @@
  * nothing is uploaded. */
 
 export interface ImportedArticle {
-    title?: string;
+    title: string;
     body: string;
     tags: string[];
+    /** From a `description:` / `summary:` header line, if any. */
+    summary?: string;
+}
+
+/** The file has no `title:` header separated from the body by `---`. */
+export class ArticleFormatError extends Error {
+    constructor() {
+        super("無法偵測文章格式");
+        this.name = "ArticleFormatError";
+    }
 }
 
 export const ARTICLE_IMPORT_ACCEPT = {
@@ -17,44 +27,83 @@ export const ARTICLE_IMPORT_ACCEPT = {
 export const ARTICLE_IMPORT_MAX_BYTES = 10 * 1024 * 1024;
 
 export async function importArticleFile(file: File): Promise<ImportedArticle> {
-    if (/\.docx$/i.test(file.name)) return importDocx(file);
-    return importMarkdown(await file.text());
+    const text = /\.docx$/i.test(file.name) ? await docxToText(file) : await file.text();
+    return parseBlogArticle(text);
 }
 
-/** HackMD exports start with optional YAML front matter (title, tags) and
- * usually a "# Title" line; both are lifted out of the body. */
-export function importMarkdown(source: string): ImportedArticle {
-    let text = source.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
-    let title: string | undefined;
-    let tags: string[] = [];
+const SEPARATOR = /^-{3,}\s*$/;
+const HEADER_LINE = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/;
 
-    const frontMatter = text.match(/^---\n([\s\S]*?)\n---\n?/);
-    if (frontMatter) {
-        text = text.slice(frontMatter[0].length);
-        for (const line of frontMatter[1].split("\n")) {
-            const [key, ...rest] = line.split(":");
-            const value = rest.join(":").trim();
-            if (key.trim() === "title" && value) title = value.replace(/^["']|["']$/g, "");
-            if (key.trim() === "tags" && value) {
-                tags = value
-                    .replace(/^\[|\]$/g, "")
-                    .split(",")
-                    .map((tag) => tag.trim().replace(/^["']|["']$/g, ""))
-                    .filter(Boolean);
-            }
+const unquote = (value: string) =>
+    value
+        .trim()
+        .replace(/^["']|["']$/g, "")
+        .trim();
+
+/** Blog / HackMD layout, read from the top: an optional opening `---`, header
+ * lines (`title:` is required; `tags:`, `description:` / `summary:` are
+ * used when present), a `---` line, then the body. Anything else throws
+ * ArticleFormatError so the user can write the article by hand instead. */
+export function parseBlogArticle(source: string): ImportedArticle {
+    const lines = source
+        .replace(/^\uFEFF/, "")
+        .replace(/\r\n?/g, "\n")
+        .split("\n");
+    let index = 0;
+    const skipBlank = () => {
+        while (index < lines.length && !lines[index].trim()) index++;
+    };
+
+    skipBlank();
+    if (index < lines.length && SEPARATOR.test(lines[index])) index++;
+
+    const header: Record<string, string> = {};
+    const listItems: Record<string, string[]> = {};
+    let lastKey: string | null = null;
+    let closed = false;
+    for (; index < lines.length; index++) {
+        const line = lines[index];
+        if (SEPARATOR.test(line)) {
+            closed = true;
+            index++;
+            break;
         }
+        if (!line.trim()) continue;
+        const pair = line.match(HEADER_LINE);
+        if (pair) {
+            lastKey = pair[1].toLowerCase();
+            header[lastKey] = pair[2];
+            continue;
+        }
+        const item = line.match(/^\s*-\s+(.+)$/);
+        if (item && lastKey) {
+            (listItems[lastKey] ??= []).push(unquote(item[1]));
+            continue;
+        }
+        // A body line before any separator: not the expected layout.
+        break;
     }
 
-    const heading = text.match(/^\s*#\s+(.+)\n?/);
-    if (heading) {
-        title ??= heading[1].trim();
-        text = text.slice(heading[0].length);
-    }
+    const title = unquote(header.title ?? "");
+    const body = lines.slice(index).join("\n").trim();
+    if (!closed || !title || !body) throw new ArticleFormatError();
 
-    return { title, body: text.trim(), tags };
+    const rawTags = header.tags ?? header.keywords ?? "";
+    const tags = rawTags.trim()
+        ? rawTags
+              .replace(/^\[|\]$/g, "")
+              .split(/[,，]/)
+              .map(unquote)
+              .filter(Boolean)
+        : (listItems.tags ?? listItems.keywords ?? []);
+    const summary = unquote(header.description ?? header.summary ?? "") || undefined;
+
+    return { title, body, tags, summary };
 }
 
-async function importDocx(file: File): Promise<ImportedArticle> {
+/** Word / Google Docs file as Markdown-ish text, one block per paragraph,
+ * so the same header detection applies. */
+async function docxToText(file: File): Promise<string> {
     // ~100 KB of parser, only needed by the few who import Word files.
     const mammoth = await import("mammoth");
     const { value: html } = await mammoth.convertToHtml(
@@ -64,34 +113,26 @@ async function importDocx(file: File): Promise<ImportedArticle> {
     );
     const doc = new DOMParser().parseFromString(html, "text/html");
     const blocks: string[] = [];
-    let title: string | undefined;
-
     for (const element of Array.from(doc.body.children)) {
         const tag = element.tagName.toLowerCase();
         const heading = tag.match(/^h([1-6])$/);
         if (heading) {
             const text = inlineMarkdown(element).trim();
-            if (!text) continue;
-            if (!title && heading[1] === "1") title = text;
-            else blocks.push(`${"#".repeat(Number(heading[1]))} ${text}`);
+            if (text) blocks.push(`${"#".repeat(Number(heading[1]))} ${text}`);
         } else if (tag === "ul" || tag === "ol") {
             const items = Array.from(element.querySelectorAll(":scope > li")).map(
                 (item, index) =>
                     `${tag === "ol" ? `${index + 1}.` : "-"} ${inlineMarkdown(item).trim()}`
             );
             if (items.length) blocks.push(items.join("\n"));
+        } else if (tag === "hr") {
+            blocks.push("---");
         } else {
             const text = inlineMarkdown(element).trim();
             if (text) blocks.push(text);
         }
     }
-
-    // Without a Heading 1, a short first paragraph is most likely the title.
-    if (!title && blocks[0] && blocks[0].length <= 50 && !blocks[0].includes("\n")) {
-        title = blocks.shift()!.replace(/^[#*\s]+|\*+$/g, "");
-    }
-
-    return { title, body: blocks.join("\n\n"), tags: [] };
+    return blocks.join("\n\n");
 }
 
 /** Text of an element with bold / italic / links kept as Markdown. */
