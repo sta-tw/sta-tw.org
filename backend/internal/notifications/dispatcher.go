@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"sta-backend/internal/auth"
+	"sta-backend/internal/email"
 	"sta-backend/internal/events"
 )
 
@@ -150,10 +151,12 @@ func (d *Dispatcher) Notify(ctx context.Context, q Querier, accountID uuid.UUID,
 	// partial failure still queues whatever channel is missing.
 	if state.preferences.EmailEnabled && len(state.emailCiphertext) > 0 {
 		text := body
-		if url := d.absoluteLink(link); url != "" {
+		url := d.absoluteLink(link)
+		if url != "" {
 			text += "\n\n查看連結：" + url
 		}
-		if err := insertEmailOutbox(ctx, q, d.cipher, &accountID, state.emailCiphertext, dedupKey, title, text, "", 8); err != nil {
+		htmlBody := email.NotificationEmail(d.logoURL(), title, body, url)
+		if err := insertEmailOutbox(ctx, q, d.cipher, &accountID, state.emailCiphertext, dedupKey, title, text, htmlBody, 8); err != nil {
 			return false, err
 		}
 	}
@@ -163,6 +166,13 @@ func (d *Dispatcher) Notify(ctx context.Context, q Querier, accountID uuid.UUID,
 		}
 	}
 	return true, nil
+}
+
+func (d *Dispatcher) logoURL() string {
+	if d.publicBaseURL == "" {
+		return ""
+	}
+	return d.publicBaseURL + "/logo.svg"
 }
 
 func (d *Dispatcher) absoluteLink(link string) string {
