@@ -133,7 +133,13 @@ export interface BrochureDownloadResponse {
     expires_in: number;
 }
 
-export type ProgramReviewStatus = "draft" | "pending" | "approved" | "published" | "rejected" | "archived";
+export type ProgramReviewStatus =
+    | "draft"
+    | "pending"
+    | "approved"
+    | "published"
+    | "rejected"
+    | "archived";
 
 export interface AdminAdmissionProgram extends AdmissionProgram {
     review_status: ProgramReviewStatus;
@@ -265,6 +271,13 @@ export function listAdmissionSchools(options?: { academicYear?: number; signal?:
  * school, regardless of whether it currently has a published admission
  * program. Use this for a pure school_code -> name lookup; listAdmissionSchools
  * only returns schools with a currently published, quota>0 116-year program. */
+/** GET /api/v1/admissions/display-latest-year — the site-wide current academic year. */
+export function getCurrentAcademicYear(options?: { signal?: AbortSignal }) {
+    return apiFetch<{ data: { academic_year: number } }>("/api/v1/admissions/display-latest-year", {
+        signal: options?.signal
+    });
+}
+
 export function listAllSchools(options?: { signal?: AbortSignal }) {
     return apiFetch<{ data: AdmissionSchool[] }>("/api/v1/schools", {
         query: { limit: 200 },

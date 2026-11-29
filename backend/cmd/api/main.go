@@ -548,6 +548,12 @@ func run(logger *slog.Logger) error {
 			return err
 		}
 		verificationService.ConfigureDistributedLimiter(distributedLimiter)
+		if admissionRepository != nil {
+			verificationService.ConfigureCurrentAcademicYear(func(ctx context.Context) (int, error) {
+				year, _, err := admissionRepository.GetDisplayLatestAcademicYear(ctx)
+				return year, err
+			})
+		}
 		verificationHandler, err := verification.NewHandlerWithScanner(authService, verificationService, verificationRepository, blobStore, fileScanner)
 		if err != nil {
 			return err

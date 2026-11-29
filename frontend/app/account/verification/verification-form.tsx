@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import Button from "../../components/button";
 import Field, { FieldGroup } from "../../components/field";
 import FileUpload from "../../components/file-upload";
+import { Input } from "../../components/input";
 import Select from "../../components/select";
 import { ErrorText } from "../../components/status";
 import { ToggleChipGroup } from "../../components/toggle-chip";
@@ -19,6 +20,7 @@ import {
     listAccountSchoolDirectory,
     type AccountSchoolDirectoryEntry
 } from "../../lib/api/school-directory";
+import { getCurrentAcademicYear } from "../../lib/api/admissions";
 import { useAction, useResource } from "../../lib/use-resource";
 import SchoolPicker, {
     findSchoolByCode,
@@ -39,6 +41,9 @@ const fieldOptions = academicFields.map((field) => ({ value: field, label: field
 const ALLOWED_EXTENSIONS = VERIFICATION_DOCUMENT_ACCEPT.split(",");
 const loadAccountSchools = (signal: AbortSignal) =>
     listAccountSchoolDirectory({ signal }).then(({ data }) => data);
+
+const loadCurrentYear = (signal: AbortSignal) =>
+    getCurrentAcademicYear({ signal }).then(({ data }) => data.academic_year);
 
 export default function VerificationForm({
     schools,
@@ -69,9 +74,24 @@ export default function VerificationForm({
     const submitting = pending !== null;
     const { state: accountSchoolsState } = useResource(loadAccountSchools);
     const accountSchools = accountSchoolsState.status === "ready" ? accountSchoolsState.data : [];
-    const currentSchool = accountSchools.find(
-        (school) => school.id === schoolDirectoryID && school.school_type === "senior_high"
+    const seniorHighs = accountSchools.filter(
+        (entry: AccountSchoolDirectoryEntry) =>
+            entry.is_active && entry.school_type === "senior_high"
     );
+    const currentSchool = seniorHighs.find((school) => school.id === schoolDirectoryID);
+    const [studentSchoolName, setStudentSchoolName] = useState("");
+    const studentSchoolText = studentSchoolName || currentSchool?.name || "";
+    const seniorHighListID = useId();
+    const { state: currentYearState } = useResource(loadCurrentYear);
+    const currentYear = currentYearState.status === "ready" ? currentYearState.data : null;
+    const isStudent = identityType === "student";
+    const effectiveYear = isStudent ? (currentYear ? String(currentYear) : "") : academicYear;
+
+    function pickStudentSchool(name: string) {
+        setStudentSchoolName(name);
+        const match = seniorHighs.find((school) => school.name === name.trim());
+        setSchoolDirectoryID(match?.id ?? "");
+    }
     function handleFile(selected: File) {
         const extension = `.${selected.name.split(".").pop()?.toLowerCase()}`;
         let error: string | undefined;
@@ -95,17 +115,21 @@ export default function VerificationForm({
                     : school
                       ? undefined
                       : "請從清單中選擇錄取學校。",
-            year: academicYear ? undefined : "請選擇學年度。",
+            year: effectiveYear
+                ? undefined
+                : isStudent
+                  ? "目前學年度載入失敗，請稍後重試。"
+                  : "請選擇學年度。",
             fields: fields.length ? undefined : "請至少選擇一個學群。",
             file: file ? undefined : (errors.file ?? "請上傳證明文件。")
         };
         setErrors(next);
-        if (Object.values(next).some(Boolean) || !school || !file) return;
+        if (Object.values(next).some(Boolean) || (!isStudent && !school) || !file) return;
 
         const ok = await run(() =>
             submitDocumentVerification(
                 {
-                    academic_year: Number(academicYear),
+                    academic_year: Number(effectiveYear),
                     ...(identityType === "student"
                         ? { school_directory_id: schoolDirectoryID }
                         : { school_code: school!.school_code }),
@@ -154,22 +178,25 @@ export default function VerificationForm({
                     }
                 >
                     {identityType === "student" ? (
-                        <Select
-                            options={accountSchools
-                                .filter(
-                                    (entry: AccountSchoolDirectoryEntry) =>
-                                        entry.is_active && entry.school_type === "senior_high"
-                                )
-                                .map((entry) => ({ value: entry.id, label: entry.name }))}
-                            placeholder={
-                                accountSchoolsState.status === "loading"
-                                    ? "正在載入學校名錄…"
-                                    : "請選擇目前就讀高中職"
-                            }
-                            value={schoolDirectoryID}
-                            onChange={(event) => setSchoolDirectoryID(event.target.value)}
-                            disabled={accountSchoolsState.status !== "ready"}
-                        />
+                        <>
+                            <Input
+                                list={seniorHighListID}
+                                value={studentSchoolText}
+                                onChange={(event) => pickStudentSchool(event.target.value)}
+                                placeholder={
+                                    accountSchoolsState.status === "loading"
+                                        ? "正在載入學校名錄…"
+                                        : "輸入關鍵字搜尋高中職"
+                                }
+                                autoComplete="off"
+                                disabled={accountSchoolsState.status !== "ready"}
+                            />
+                            <datalist id={seniorHighListID}>
+                                {seniorHighs.map((entry) => (
+                                    <option key={entry.id} value={entry.name} />
+                                ))}
+                            </datalist>
+                        </>
                     ) : (
                         <SchoolPicker
                             directory={schools}
@@ -179,13 +206,32 @@ export default function VerificationForm({
                         />
                     )}
                 </Field>
-                <Field label="學年度" required error={errors.year}>
-                    <Select
-                        options={yearOptions}
-                        placeholder="請選擇"
-                        value={academicYear}
-                        onChange={(event) => setAcademicYear(event.target.value)}
-                    />
+                <Field
+                    label="學年度"
+                    required
+                    hint={isStudent ? "應屆特選生固定為目前學年度。" : undefined}
+                    error={errors.year}
+                >
+                    {isStudent ? (
+                        <Input
+                            value={
+                                currentYear
+                                    ? `${currentYear} 學年度`
+                                    : currentYearState.status === "loading"
+                                      ? "載入中…"
+                                      : ""
+                            }
+                            readOnly
+                            disabled
+                        />
+                    ) : (
+                        <Select
+                            options={yearOptions}
+                            placeholder="請選擇"
+                            value={academicYear}
+                            onChange={(event) => setAcademicYear(event.target.value)}
+                        />
+                    )}
                 </Field>
             </div>
 
