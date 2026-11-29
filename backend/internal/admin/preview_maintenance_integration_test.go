@@ -32,10 +32,10 @@ func TestPreviewMaintenanceSetting(t *testing.T) {
 		t.Fatalf("stored false = %v, set=%v, err=%v", enabled, isSet, err)
 	}
 
-	// With maintenance off the gate sends everyone to the stable site.
+	// With maintenance off everyone sees the preview.
 	rec := httptest.NewRecorder()
 	h.previewGate(rec, httptest.NewRequest(http.MethodGet, "/api/v1/preview-gate", nil))
-	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+	if rec.Code != http.StatusNoContent || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("gate with maintenance off = %d %q", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 

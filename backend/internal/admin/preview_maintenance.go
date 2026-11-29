@@ -88,8 +88,8 @@ func (h *Handler) setPreviewMaintenance(w http.ResponseWriter, r *http.Request) 
 
 // previewGate is Caddy's routing check for the preview host. The status
 // tells Caddy where to send the request; it never returns account data:
-//   - 200: maintenance off — serve the stable site, same as sta-tw.org;
-//   - 204: maintenance on and an admin is signed in — serve the preview;
+//   - 204: serve the preview — maintenance is off (open to everyone) or an
+//     admin is signed in;
 //   - 401 (not signed in) / 403 (signed in, not an admin): serve the
 //     maintenance page (login and static assets still reach the preview).
 func (h *Handler) previewGate(w http.ResponseWriter, r *http.Request) {
@@ -100,7 +100,7 @@ func (h *Handler) previewGate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !enabled {
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	session, err := h.auth.Authenticate(r.Context(), r)
