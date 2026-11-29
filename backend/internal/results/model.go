@@ -24,6 +24,10 @@ var (
 	ErrAdminRequired      = errors.New("administrator role is required")
 	ErrInvalidWillingness = errors.New("willingness must be 0, 20, 40, 60, 80, or 100")
 	ErrResultUnavailable  = errors.New("published result is not available")
+
+	ErrCandidateNumberLocked = errors.New("candidate number is locked")
+	ErrCandidateNumberNotSet = errors.New("candidate number is not set")
+	ErrCorrectionPending     = errors.New("a correction request is already pending")
 )
 
 var validWillingness = map[int16]struct{}{0: {}, 20: {}, 40: {}, 60: {}, 80: {}, 100: {}}
@@ -293,6 +297,7 @@ type Repository interface {
 	GetBoard(context.Context, uuid.UUID, uuid.UUID) ([]BoardEntry, error)
 	ListInquiries(context.Context, uuid.UUID, uuid.UUID) ([]Inquiry, error)
 	SetWillingness(context.Context, uuid.UUID, uuid.UUID, int16, *uuid.UUID) (WillingnessResponse, error)
+	CorrectionRepository
 }
 
 type Importer interface {

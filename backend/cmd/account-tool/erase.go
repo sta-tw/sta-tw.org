@@ -75,7 +75,10 @@ func eraseAccount(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, reason 
 		{"student_verifications.deleted", `DELETE FROM student_verifications WHERE account_id = $1`},
 		// Exam candidate number: nullable pair, scrub in place, keep the row
 		// (results reconciliation and forum access depend on it).
-		{"applications.candidate_scrubbed", `UPDATE applications SET candidate_number_ciphertext = NULL, candidate_number_lookup_hash = NULL, candidate_number_last4 = NULL WHERE account_id = $1`},
+		// The candidate name requires a candidate number, so clear it too.
+		{"applications.candidate_scrubbed", `UPDATE applications SET candidate_number_ciphertext = NULL, candidate_number_lookup_hash = NULL, candidate_number_last4 = NULL, candidate_name_ciphertext = NULL WHERE account_id = $1`},
+		// Correction requests hold encrypted candidate numbers and names.
+		{"application_corrections.deleted", `DELETE FROM application_corrections WHERE account_id = $1`},
 		// Support: keep the ticket (staff history) but drop the requester email
 		// and de-identify the user's own messages.
 		{"support_tickets.email_scrubbed", `UPDATE support_tickets SET requester_email_ciphertext = NULL WHERE account_id = $1`},

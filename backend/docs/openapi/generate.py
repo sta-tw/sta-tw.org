@@ -111,8 +111,19 @@ SCHEMAS: dict[str, dict] = {
 
     # applications ---------------------------------------------------------
     "Application": S(id=UUID, program_identifier=STR, school_code=STR, school_name=STR, program_code=STR,
-                     program_name=STR, academic_year=INT, status=STR, locked_at=DT),
-    "ServiceTicket": S(id=UUID, program_identifier=STR, reason=STR, status=STR, created_at=DT),
+                     program_name=STR, academic_year=INT, status=STR, locked_at=DT,
+                     candidate_number_last4=STR, preference_rank=INT, pending_correction=BOOL),
+    "ServiceTicket": S(id=UUID, program_identifier=STR, username=STR, school_name=STR, program_name=STR,
+                       reason=STR, status=STR, created_at=DT),
+    "ApplicationCorrection": S(id=UUID, status={"type": "string", "enum": ["pending", "approved", "rejected"]},
+                               candidate_number_last4=STR, candidate_name_set=BOOL, reason=STR,
+                               review_reason=STR, created_at=DT, reviewed_at=DT),
+    "AdminApplicationCorrection": S(id=UUID, status={"type": "string", "enum": ["pending", "approved", "rejected"]},
+                                    username=STR, academic_year=INT, school_name=STR, program_name=STR,
+                                    program_identifier=STR, current_candidate_number=STR,
+                                    current_candidate_name=STR, requested_candidate_number=STR,
+                                    requested_candidate_name=STR, reason=STR, review_reason=STR,
+                                    created_at=DT, reviewed_at=DT),
 
     # results -------------------------------------------------------------
     "ResultReport": S(application_id=UUID, result_status=STR, official_rank=INT, quota=INT,
@@ -336,6 +347,7 @@ QUERY: dict[tuple[str, str], list[dict]] = {
     ("get", "/api/v1/admin/ingestion/brochure-runs"): [_LIMIT, _OFFSET, _q("status"), _q("academic_year", "integer")],
     ("get", "/api/v1/admin/portfolio/files"): [_LIMIT, _OFFSET, _q("status")],
     ("get", "/api/v1/admin/results/batches"): [_LIMIT, _OFFSET, _q("status"), _q("academic_year", "integer")],
+    ("get", "/api/v1/admin/applications/corrections"): [_LIMIT, _OFFSET, _q("status")],
 }
 
 # method,path -> {summary?, request(schema)?, requestContent?, response(schema)?, status?}
@@ -458,9 +470,24 @@ ROUTES: dict[tuple[str, str], dict] = {
 
     # ---- applications --------------------------------------
     ("get", "/api/v1/applications"): {"response": data(ARR(REF("Application")))},
-    ("post", "/api/v1/applications"): {"request": S(program_identifiers=ARR(STR)),
-                                       "response": data(ARR(REF("Application"))), "status": "201"},
-    ("put", "/api/v1/applications/{applicationID}/candidate-number"): {"request": S(candidate_number=STR), "status": "204"},
+    ("post", "/api/v1/applications"): {
+        "summary": "Confirm applications (send either `items` or legacy `program_identifiers`)",
+        "request": S(program_identifiers=ARR(STR),
+                     items={**ARR(S(program_identifier=STR, candidate_number=STR, candidate_name=STR)),
+                            "minItems": 1, "maxItems": 50}),
+        "response": data(ARR(REF("Application"))), "status": "201"},
+    ("delete", "/api/v1/applications/{applicationID}"): {
+        "summary": "Delete your application (409 application_in_use when results/willingness/portfolio data exist)",
+        "status": "204"},
+    ("put", "/api/v1/applications/{applicationID}/candidate-number"): {
+        "summary": "Set the candidate number once (409 candidate_number_locked when already set)",
+        "request": S(candidate_number=STR, candidate_name=STR), "status": "204"},
+    ("post", "/api/v1/applications/{applicationID}/corrections"): {
+        "summary": "Request a candidate number correction",
+        "request": S(candidate_number=STR, candidate_name=STR, reason={"type": "string", "maxLength": 500}),
+        "response": data(REF("ApplicationCorrection")), "status": "201"},
+    ("get", "/api/v1/applications/{applicationID}/corrections"): {
+        "response": data(ARR(REF("ApplicationCorrection")))},
     ("put", "/api/v1/applications/{applicationID}/willingness"): {
         "request": S(value=INT, inquiry_id=UUID), "response": data(REF("WillingnessResponse"))},
     ("get", "/api/v1/applications/{applicationID}/result"): {"response": data(REF("ResultReport"))},
@@ -712,6 +739,13 @@ ROUTES: dict[tuple[str, str], dict] = {
         "response": data(REF("AdminExperienceRevision"))},
     ("post", "/api/v1/admin/experience-revisions/{revisionID}/review"): {"request": _APPROVE, "response": data(REF("Experience"))},
     ("get", "/api/v1/admin/applications/service-tickets"): {"response": data(ARR(REF("ServiceTicket")))},
+    ("get", "/api/v1/admin/applications/corrections"): {
+        "response": {"type": "object", "required": ["data", "meta"],
+                     "properties": {"data": ARR(REF("AdminApplicationCorrection")),
+                                    "meta": S(limit=INT, offset=INT, count=INT)}}},
+    ("post", "/api/v1/admin/applications/corrections/{correctionID}/review"): {
+        "request": S(approved=BOOL, reason={"type": "string", "maxLength": 2000}),
+        "response": data(REF("AdminApplicationCorrection"))},
     ("post", "/api/v1/admin/applications/service-tickets/{ticketID}/review"): {"request": _APPROVE,
                                                                              "response": data(REF("ServiceTicket"))},
     ("post", "/api/v1/admin/search/reindex"): {"summary": "Rebuild the Meilisearch indexes", "response": S(reindexed=BOOL)},

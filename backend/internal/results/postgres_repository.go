@@ -703,6 +703,24 @@ func (r *PostgresRepository) SetCandidateNumber(ctx context.Context, accountID, 
 		return fmt.Errorf("begin candidate number transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
+	// The candidate number is locked once set; later changes go through an
+	// administrator-reviewed correction request.
+	var alreadySet bool
+	err = tx.QueryRow(ctx, `
+		SELECT candidate_number_lookup_hash IS NOT NULL
+		FROM applications
+		WHERE id = $1 AND account_id = $2 AND status = 'confirmed'
+		FOR UPDATE
+	`, applicationID, accountID).Scan(&alreadySet)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock candidate number application: %w", err)
+	}
+	if alreadySet {
+		return ErrCandidateNumberLocked
+	}
 	command, err := tx.Exec(ctx, `
 		UPDATE applications
 		SET candidate_number_ciphertext = $3,
@@ -717,10 +735,30 @@ func (r *PostgresRepository) SetCandidateNumber(ctx context.Context, accountID, 
 	if command.RowsAffected() != 1 {
 		return ErrNotFound
 	}
-	// A user may correct the candidate number after official data has already
-	// been imported. Remove this application's old published matches first;
-	// then link only currently published, still-unmatched rows. A result already
-	// matched to another application is never reassigned.
+	if err := MatchApplicationResultsTx(ctx, tx, applicationID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO audit_log (actor_account_id, action, entity_type, entity_key, after_data, reason)
+		VALUES ($1, 'set_candidate_number', 'application', $2, jsonb_build_object('candidate_number_last4', $3::text), 'user updated candidate number')
+	`, accountID, applicationID.String(), lastFour); err != nil {
+		return fmt.Errorf("record candidate number change: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit candidate number transaction: %w", err)
+	}
+	return nil
+}
+
+// MatchApplicationResultsTx re-links one confirmed application to published
+// official results using the candidate lookup hash currently stored on the
+// application, and creates any missing result_released inquiries. It runs in
+// the caller's transaction so candidate number writes and matching commit
+// together.
+func MatchApplicationResultsTx(ctx context.Context, tx pgx.Tx, applicationID uuid.UUID) error {
+	// Remove this application's old published matches first; then link only
+	// currently published, still-unmatched rows. A result already matched to
+	// another application is never reassigned.
 	if _, err := tx.Exec(ctx, `
 		UPDATE official_results r
 		SET application_id = NULL
@@ -736,16 +774,16 @@ func (r *PostgresRepository) SetCandidateNumber(ctx context.Context, accountID, 
 		SET application_id = a.id
 		FROM applications a, official_result_batches b
 		WHERE a.id = $1
-		  AND a.account_id = $2
 		  AND a.status = 'confirmed'
+		  AND a.candidate_number_lookup_hash IS NOT NULL
 		  AND b.id = r.batch_id
 		  AND b.status = 'published'
 		  AND a.academic_year = r.academic_year
 		  AND a.school_code = r.school_code
 		  AND a.program_code = r.program_code
-		  AND r.candidate_number_lookup_hash = $3
+		  AND r.candidate_number_lookup_hash = a.candidate_number_lookup_hash
 		  AND r.application_id IS NULL
-	`, applicationID, accountID, lookupHash); err != nil {
+	`, applicationID); err != nil {
 		return fmt.Errorf("match candidate number to official results: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
@@ -760,15 +798,6 @@ func (r *PostgresRepository) SetCandidateNumber(ctx context.Context, accountID, 
 		ON CONFLICT (official_result_id, inquiry_round) DO NOTHING
 	`, applicationID, InquiryRoundResultReleased, ResultBatchStatusPublished); err != nil {
 		return fmt.Errorf("create candidate result inquiry: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (actor_account_id, action, entity_type, entity_key, after_data, reason)
-		VALUES ($1, 'set_candidate_number', 'application', $2, jsonb_build_object('candidate_number_last4', $3::text), 'user updated candidate number')
-	`, accountID, applicationID.String(), lastFour); err != nil {
-		return fmt.Errorf("record candidate number change: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit candidate number transaction: %w", err)
 	}
 	return nil
 }
@@ -1031,7 +1060,7 @@ func (r *PostgresRepository) setWillingness(ctx context.Context, accountID, appl
 	if err != nil {
 		return WillingnessResponse{}, fmt.Errorf("begin willingness transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM applications WHERE id = $1 AND account_id = $2 AND status = 'confirmed')`, applicationID, accountID).Scan(&exists); err != nil {
 		return WillingnessResponse{}, fmt.Errorf("check willingness application: %w", err)

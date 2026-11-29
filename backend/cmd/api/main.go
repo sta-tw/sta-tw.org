@@ -457,7 +457,7 @@ func run(logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		applicationHandler, err := applications.NewHandler(authService, applicationRepository)
+		applicationHandler, err := applications.NewHandler(authService, applicationRepository, fieldCipher, cfg.LookupHMACKey)
 		if err != nil {
 			return err
 		}

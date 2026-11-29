@@ -529,6 +529,15 @@
           "locked_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "candidate_number_last4": {
+            "type": "string"
+          },
+          "preference_rank": {
+            "type": "integer"
+          },
+          "pending_correction": {
+            "type": "boolean"
           }
         }
       },
@@ -542,6 +551,15 @@
           "program_identifier": {
             "type": "string"
           },
+          "username": {
+            "type": "string"
+          },
+          "school_name": {
+            "type": "string"
+          },
+          "program_name": {
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -549,6 +567,101 @@
             "type": "string"
           },
           "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ApplicationCorrection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ]
+          },
+          "candidate_number_last4": {
+            "type": "string"
+          },
+          "candidate_name_set": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "review_reason": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AdminApplicationCorrection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ]
+          },
+          "username": {
+            "type": "string"
+          },
+          "academic_year": {
+            "type": "integer"
+          },
+          "school_name": {
+            "type": "string"
+          },
+          "program_name": {
+            "type": "string"
+          },
+          "program_identifier": {
+            "type": "string"
+          },
+          "current_candidate_number": {
+            "type": "string"
+          },
+          "current_candidate_name": {
+            "type": "string"
+          },
+          "requested_candidate_number": {
+            "type": "string"
+          },
+          "requested_candidate_name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "review_reason": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewed_at": {
             "type": "string",
             "format": "date-time"
           }
@@ -5959,6 +6072,179 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/AdmissionProgram"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/applications/corrections": {
+      "get": {
+        "operationId": "get_api_v1_admin_applications_corrections",
+        "summary": "Get admin applications corrections",
+        "tags": [
+          "admin-applications"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "adminMFA": []
+          },
+          {
+            "bearer": [],
+            "adminMFA": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminApplicationCorrection"
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "count": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/applications/corrections/{correctionID}/review": {
+      "post": {
+        "operationId": "post_api_v1_admin_applications_corrections_correctionID_review",
+        "summary": "Create admin applications corrections correctionID review",
+        "tags": [
+          "admin-applications"
+        ],
+        "parameters": [
+          {
+            "name": "correctionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "adminMFA": [],
+            "csrf": []
+          },
+          {
+            "bearer": [],
+            "adminMFA": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "approved": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdminApplicationCorrection"
                     }
                   }
                 }
@@ -11752,7 +12038,7 @@
       },
       "post": {
         "operationId": "post_api_v1_applications",
-        "summary": "Create applications",
+        "summary": "Confirm applications (send either `items` or legacy `program_identifiers`)",
         "tags": [
           "applications"
         ],
@@ -11776,6 +12062,25 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "program_identifier": {
+                          "type": "string"
+                        },
+                        "candidate_number": {
+                          "type": "string"
+                        },
+                        "candidate_name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "minItems": 1,
+                    "maxItems": 50
                   }
                 }
               }
@@ -11931,10 +12236,53 @@
         }
       }
     },
+    "/api/v1/applications/{applicationID}": {
+      "delete": {
+        "operationId": "delete_api_v1_applications_applicationID",
+        "summary": "Delete your application (409 application_in_use when results/willingness/portfolio data exist)",
+        "tags": [
+          "applications"
+        ],
+        "parameters": [
+          {
+            "name": "applicationID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrf": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/applications/{applicationID}/candidate-number": {
       "put": {
         "operationId": "put_api_v1_applications_applicationID_candidate_number",
-        "summary": "Replace applications applicationID candidate number",
+        "summary": "Set the candidate number once (409 candidate_number_locked when already set)",
         "tags": [
           "applications"
         ],
@@ -11965,6 +12313,9 @@
                 "properties": {
                   "candidate_number": {
                     "type": "string"
+                  },
+                  "candidate_name": {
+                    "type": "string"
                   }
                 }
               }
@@ -11974,6 +12325,143 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{applicationID}/corrections": {
+      "get": {
+        "operationId": "get_api_v1_applications_applicationID_corrections",
+        "summary": "Get applications applicationID corrections",
+        "tags": [
+          "applications"
+        ],
+        "parameters": [
+          {
+            "name": "applicationID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ApplicationCorrection"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_api_v1_applications_applicationID_corrections",
+        "summary": "Request a candidate number correction",
+        "tags": [
+          "applications"
+        ],
+        "parameters": [
+          {
+            "name": "applicationID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrf": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "candidate_number": {
+                    "type": "string"
+                  },
+                  "candidate_name": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ApplicationCorrection"
+                    }
+                  }
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Client error",

@@ -54,6 +54,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/applications/{applicationID}/inquiries", h.listInquiries)
 	mux.HandleFunc("PUT /api/v1/applications/{applicationID}/candidate-number", h.setCandidateNumber)
 	mux.HandleFunc("PUT /api/v1/applications/{applicationID}/willingness", h.setWillingness)
+	mux.HandleFunc("POST /api/v1/applications/{applicationID}/corrections", h.createCorrection)
+	mux.HandleFunc("GET /api/v1/applications/{applicationID}/corrections", h.listCorrections)
+	mux.HandleFunc("GET /api/v1/admin/applications/corrections", h.listAdminCorrections)
+	mux.HandleFunc("POST /api/v1/admin/applications/corrections/{correctionID}/review", h.reviewCorrection)
 }
 
 func (h *ImportHandler) importBatch(w http.ResponseWriter, r *http.Request) {
@@ -296,25 +300,16 @@ func (h *Handler) setCandidateNumber(w http.ResponseWriter, r *http.Request) {
 		writeResultError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 		return
 	}
-	var candidateNameCiphertext []byte
-	if input.CandidateName != nil {
-		candidateName, err := NormalizeCandidateName(*input.CandidateName)
-		if err != nil {
-			writeResultError(w, http.StatusBadRequest, "invalid_candidate_name", "candidate name is invalid")
-			return
-		}
-		candidateNameCiphertext, err = h.cipher.Seal(candidateName)
-		if err != nil {
-			writeResultError(w, http.StatusInternalServerError, "internal_error", "internal server error")
-			return
-		}
+	candidateNameCiphertext, ok := h.sealOptionalCandidateName(w, input.CandidateName)
+	if !ok {
+		return
 	}
 	lookupHash, err := auth.LookupHash(h.lookupKey, candidateNumber)
 	if err != nil {
 		writeResultError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 		return
 	}
-	if err := h.repository.SetCandidateNumber(r.Context(), session.Session.Account.ID, applicationID, ciphertext, candidateNameCiphertext, input.CandidateName != nil, lookupHash, LastFour(candidateNumber)); err != nil {
+	if err := h.repository.SetCandidateNumber(r.Context(), session.Session.Account.ID, applicationID, ciphertext, candidateNameCiphertext, candidateNameCiphertext != nil, lookupHash, LastFour(candidateNumber)); err != nil {
 		h.writeRepositoryError(w, err)
 		return
 	}
@@ -410,8 +405,20 @@ func (h *Handler) writeRepositoryError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrInvalidWillingness):
 		writeResultError(w, http.StatusBadRequest, "invalid_request", "result request is invalid")
+	case errors.Is(err, ErrInvalidQuery):
+		writeResultError(w, http.StatusBadRequest, "invalid_query", "result query is invalid")
 	case errors.Is(err, ErrNotFound):
 		writeResultError(w, http.StatusNotFound, "not_found", "result resource not found")
+	case errors.Is(err, ErrCandidateNumberLocked):
+		writeResultError(w, http.StatusConflict, "candidate_number_locked", "candidate number is locked; submit a correction request")
+	case errors.Is(err, ErrCandidateNumberNotSet):
+		writeResultError(w, http.StatusConflict, "candidate_number_not_set", "candidate number is not set")
+	case errors.Is(err, ErrCorrectionPending):
+		writeResultError(w, http.StatusConflict, "correction_pending", "a correction request is already pending")
+	case errors.Is(err, ErrInvalidStatus):
+		writeResultError(w, http.StatusConflict, "invalid_status", "correction status is invalid")
+	case errors.Is(err, ErrAdminRequired):
+		writeResultError(w, http.StatusForbidden, "admin_required", "administrator permission is required")
 	case errors.Is(err, ErrConflict):
 		writeResultError(w, http.StatusConflict, "conflict", "result resource conflict")
 	default:

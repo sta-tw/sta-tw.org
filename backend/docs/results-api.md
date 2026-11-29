@@ -150,7 +150,37 @@ Content-Type: application/json
 {"candidate_number":"AB-123456"}
 ```
 
-後端以年度、學校、校系與 HMAC lookup hash 進行精確匹配。候選號碼不會回傳或寫入校系意願陣列。
+後端以年度、學校、校系與 HMAC lookup hash 進行精確匹配。候選號碼不會回傳或寫入校系意願陣列。`candidate_name` 可省略或空字串（視為未填）。
+
+准考證送出後即鎖定：若申請已有准考證，回 409 `candidate_number_locked`，只能改走更正申請。新流程建議在 `POST /api/v1/applications` 以 `items` 一次送出校系與准考證：
+
+```json
+{"items":[{"program_identifier":"116-012-001","candidate_number":"A1234567","candidate_name":"王小明"}]}
+```
+
+`items` 1..50 筆，不可與 `program_identifiers` 同時出現；同一交易建立 confirmed 申請、寫入准考證密文／lookup hash／末四碼／姓名密文，並與上方相同地配對已發布結果、建立 `result_released` 詢問。任一筆失敗整批回滾。錯誤：400 `invalid_request`、`invalid_program_identifier`、`invalid_candidate_number`、`invalid_candidate_name`；404 `program_not_found`；409 `application_conflict`。
+
+### 刪除申請
+
+`DELETE /api/v1/applications/{applicationID}`（登入＋CSRF）只能刪除自己的申請，成功回 204。若 `official_results`、`application_willingness`、`willingness_inquiries`、`willingness_response_events`、`portfolio_projects` 或（已啟用時）`telegram_willingness_outbox` 已有關聯資料，回 409 `application_in_use`；不存在或非本人回 404 `not_found`。同交易刪除該申請的更正申請。
+
+### 准考證更正申請
+
+```http
+POST /api/v1/applications/{applicationID}/corrections
+Content-Type: application/json
+
+{"candidate_number":"B7654321","candidate_name":"王小明","reason":"准考證號碼輸入錯誤"}
+```
+
+- 申請須為本人 confirmed 且已有准考證，否則 409 `candidate_number_not_set`；已有待審更正 409 `correction_pending`。`reason` 1..500 字。
+- 回 201 `{"data":Correction}`；`GET /api/v1/applications/{applicationID}/corrections` 回本人該申請的更正申請（新到舊）。
+- `Correction`：`{id, status, candidate_number_last4, candidate_name_set, reason, review_reason?, created_at, reviewed_at?}`，不回傳完整准考證或姓名。`GET /api/v1/applications` 每筆另有 `pending_correction`。
+
+管理端（admin role＋MFA；POST 另需 CSRF）：
+
+- `GET /api/v1/admin/applications/corrections?status=pending|approved|rejected&limit=&offset=`：預設 `pending`、`limit=50`（1..100）。待審依建立時間舊到新，已審依審核時間新到舊。回 `{"data":[AdminCorrection],"meta":{limit,offset,count}}`，其中 `current_candidate_number`、`current_candidate_name?`、`requested_candidate_number`、`requested_candidate_name?` 為解密後完整值。
+- `POST /api/v1/admin/applications/corrections/{correctionID}/review` body `{"approved":true,"reason":""}`：退回時 `reason` 必填（≤2000）。非 pending 回 409 `invalid_status`。核准時同交易套用新准考證（姓名有提供才覆寫）並重新配對已發布結果；新號碼與同校系其他申請衝突時回 409 `conflict`。稽核紀錄只記末四碼與狀態，不記審核理由原文。
 
 ### 回覆意願
 
