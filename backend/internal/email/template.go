@@ -50,7 +50,44 @@ func renderSecurityEmail(data securityEmailData) string {
 		paragraphs.WriteString(`<p style="` + margin + `font-size:` + fontSize(i) + `;line-height:1.8;color:` + color + `;">` + html.EscapeString(p) + `</p>`)
 	}
 
+	// The button, its validity note and the copy-the-URL fallback only appear
+	// when there is a link; the green info box only when it has content.
 	buttonURL := html.EscapeString(strings.TrimSpace(data.ButtonURL))
+	var buttonBlock, infoBlock, fallbackBlock string
+	if buttonURL != "" {
+		buttonBlock = `
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:32px auto 0;">
+                <tr>
+                  <td align="center" style="background-color:#363535;">
+                    <a href="` + buttonURL + `" target="_blank" style="display:inline-block;padding:15px 28px;border:1px solid #363535;font-size:15px;line-height:1.2;font-weight:700;color:#ffffff;text-decoration:none;">` + html.EscapeString(data.ButtonLabel) + `&nbsp;&nbsp;→</a>
+                  </td>
+                </tr>
+              </table>`
+		if note := strings.TrimSpace(data.ValidityNote); note != "" {
+			buttonBlock += `
+              <p style="margin:12px 0 0;text-align:center;font-size:12px;line-height:1.5;color:#8b8d87;">` + html.EscapeString(note) + `</p>`
+		}
+		fallbackBlock = `
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:30px 0 0;border-top:1px solid #e3e6df;">
+                <tr>
+                  <td align="center" style="padding:17px 0 0;">
+                    <p style="margin:0 0 7px;text-align:center;font-size:12px;line-height:1.5;color:#8b8d87;">按鈕無法使用？請複製以下網址到瀏覽器：</p>
+                    <p style="margin:0;text-align:center;font-size:12px;line-height:1.8;word-break:break-all;overflow-wrap:anywhere;"><a href="` + buttonURL + `" target="_blank" style="color:#557b3e;text-decoration:underline;">` + buttonURL + `</a></p>
+                  </td>
+                </tr>
+              </table>`
+	}
+	if strings.TrimSpace(data.InfoTitle) != "" || strings.TrimSpace(data.InfoBody) != "" {
+		infoBlock = `
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:40px 0 0;background-color:#f3f8ec;border-top:1px solid #d9edbf;border-bottom:1px solid #d9edbf;border-left:4px solid #badaaf;border-radius:3px;">
+                <tr>
+                  <td align="center" style="padding:17px 18px;">
+                    <p style="margin:0 0 6px;text-align:center;font-size:13px;line-height:1.5;font-weight:700;color:#363535;">` + html.EscapeString(data.InfoTitle) + `</p>
+                    <p style="margin:0;text-align:center;font-size:13px;line-height:1.8;color:#777a73;">` + html.EscapeString(data.InfoBody) + `</p>
+                  </td>
+                </tr>
+              </table>`
+	}
 	return `<!doctype html>
 <html lang="zh-Hant">
 <head>
@@ -92,32 +129,7 @@ func renderSecurityEmail(data securityEmailData) string {
               <h1 style="margin:12px 0 0;font-size:32px;line-height:1.25;font-weight:800;letter-spacing:-0.04em;color:#363535;">` + html.EscapeString(data.Heading) + `</h1>
               ` + paragraphs.String() + `
 
-              <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:32px auto 0;">
-                <tr>
-                  <td align="center" style="background-color:#363535;">
-                    <a href="` + buttonURL + `" target="_blank" style="display:inline-block;padding:15px 28px;border:1px solid #363535;font-size:15px;line-height:1.2;font-weight:700;color:#ffffff;text-decoration:none;">` + html.EscapeString(data.ButtonLabel) + `&nbsp;&nbsp;→</a>
-                  </td>
-                </tr>
-              </table>
-              <p style="margin:12px 0 0;text-align:center;font-size:12px;line-height:1.5;color:#8b8d87;">` + html.EscapeString(data.ValidityNote) + `</p>
-
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:40px 0 0;background-color:#f3f8ec;border-top:1px solid #d9edbf;border-bottom:1px solid #d9edbf;border-left:4px solid #badaaf;border-radius:3px;">
-                <tr>
-                  <td align="center" style="padding:17px 18px;">
-                    <p style="margin:0 0 6px;text-align:center;font-size:13px;line-height:1.5;font-weight:700;color:#363535;">` + html.EscapeString(data.InfoTitle) + `</p>
-                    <p style="margin:0;text-align:center;font-size:13px;line-height:1.8;color:#777a73;">` + html.EscapeString(data.InfoBody) + `</p>
-                  </td>
-                </tr>
-              </table>
-
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:30px 0 0;border-top:1px solid #e3e6df;">
-                <tr>
-                  <td align="center" style="padding:17px 0 0;">
-                    <p style="margin:0 0 7px;text-align:center;font-size:12px;line-height:1.5;color:#8b8d87;">按鈕無法使用？請複製以下網址到瀏覽器：</p>
-                    <p style="margin:0;text-align:center;font-size:12px;line-height:1.8;word-break:break-all;overflow-wrap:anywhere;"><a href="` + buttonURL + `" target="_blank" style="color:#557b3e;text-decoration:underline;">` + buttonURL + `</a></p>
-                  </td>
-                </tr>
-              </table>
+` + buttonBlock + infoBlock + fallbackBlock + `
             </td>
           </tr>
           <tr>
@@ -226,88 +238,92 @@ func ApprovedAccountActivationEmail(data AccountActivationEmailData) string {
 	})
 }
 
-// InfoEmail renders the same styling as ButtonEmail but without a button —
-// for a notice with nothing to click (e.g. a rejection notice where the
-// reply-by-email itself is the call to action).
-func InfoEmail(heading string, paragraphs []string) string {
-	var body strings.Builder
-	for _, p := range paragraphs {
-		body.WriteString(`<p style="margin:0 0 16px;font-size:15px;line-height:1.7;color:#3a3a3a;">`)
-		body.WriteString(html.EscapeString(p))
-		body.WriteString(`</p>`)
-	}
-	return `<!doctype html>
-<html>
-<body style="margin:0;padding:0;background-color:#f4f3ef;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans TC',sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f3ef;padding:32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;width:100%;background-color:#ffffff;border-radius:16px;overflow:hidden;">
-          <tr>
-            <td style="background-color:#2f6f4f;padding:24px 32px;">
-              <span style="font-size:18px;font-weight:700;color:#ffffff;letter-spacing:0.04em;">S.T.A 特殊選才資源網</span>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:32px;">
-              <h1 style="margin:0 0 20px;font-size:20px;line-height:1.4;color:#1a1a1a;">` + html.EscapeString(heading) + `</h1>
-              ` + body.String() + `
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`
+// EmailVerificationEmailData contains the link of the contact-email
+// verification email. LogoURL may be empty (text lockup fallback).
+type EmailVerificationEmailData struct {
+	LogoURL   string
+	VerifyURL string
 }
 
-// ButtonEmail renders a small, self-contained HTML email: a heading, one or
-// more paragraphs, and a prominent call-to-action button. Styles are inlined
-// (email clients strip <style> blocks unpredictably) and the layout is a
-// single centred column, which is the safest baseline across clients.
-//
-// The button's href is the only place the link appears — callers should not
-// also print the raw URL/token as plain text; that's what a plain-text
-// fallback part is for, and every part still gets Subject/body caught by the
-// spam filters that judge token-only mail harshly.
-func ButtonEmail(heading string, paragraphs []string, buttonLabel, buttonURL string) string {
-	var body strings.Builder
-	for _, p := range paragraphs {
-		body.WriteString(`<p style="margin:0 0 16px;font-size:15px;line-height:1.7;color:#3a3a3a;">`)
-		body.WriteString(html.EscapeString(p))
-		body.WriteString(`</p>`)
+// EmailVerificationEmail renders the "confirm your email" message sent when
+// a user asks to verify their contact address.
+func EmailVerificationEmail(data EmailVerificationEmailData) string {
+	return renderSecurityEmail(securityEmailData{
+		LogoURL:   data.LogoURL,
+		Title:     "確認你的 STA 聯絡信箱",
+		Preheader: "按下按鈕完成信箱驗證，連結將在 30 分鐘後失效。",
+		Eyebrow:   "信箱驗證",
+		Heading:   "確認你的信箱",
+		Paragraphs: []string{
+			"你正在為 S.T.A 帳號驗證這個聯絡信箱。",
+			"請在 30 分鐘內按下方按鈕完成驗證；驗證後，帳號通知與重要信件都會寄到這裡。",
+		},
+		ButtonLabel:  "完成驗證",
+		ButtonURL:    data.VerifyURL,
+		ValidityNote: "此連結將在 30 分鐘後失效",
+		InfoTitle:    "不是你本人？",
+		InfoBody:     "如果你沒有提出這個請求，可以直接忽略這封信，信箱不會被變更。",
+		FooterNote:   "這是系統自動寄出的帳號通知，請勿直接回覆。",
+	})
+}
+
+// NotificationEmail renders a site notification (查榜提醒、客服回覆、互動通知…)
+// in the same layout; linkURL is optional.
+func NotificationEmail(logoURL, heading, body, linkURL string) string {
+	return renderSecurityEmail(securityEmailData{
+		LogoURL:     logoURL,
+		Title:       heading,
+		Preheader:   body,
+		Eyebrow:     "站內通知",
+		Heading:     heading,
+		Paragraphs:  splitParagraphs(body),
+		ButtonLabel: "查看詳情",
+		ButtonURL:   linkURL,
+		FooterNote:  "你可以在網站的「通知設定」調整要收到哪些通知。",
+	})
+}
+
+func splitParagraphs(body string) []string {
+	var out []string
+	for _, p := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
 	}
-	return `<!doctype html>
-<html>
-<body style="margin:0;padding:0;background-color:#f4f3ef;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans TC',sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f3ef;padding:32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;width:100%;background-color:#ffffff;border-radius:16px;overflow:hidden;">
-          <tr>
-            <td style="background-color:#2f6f4f;padding:24px 32px;">
-              <span style="font-size:18px;font-weight:700;color:#ffffff;letter-spacing:0.04em;">S.T.A 特殊選才資源網</span>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:32px;">
-              <h1 style="margin:0 0 20px;font-size:20px;line-height:1.4;color:#1a1a1a;">` + html.EscapeString(heading) + `</h1>
-              ` + body.String() + `
-              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 8px;">
-                <tr>
-                  <td style="border-radius:10px;background-color:#2f6f4f;">
-                    <a href="` + html.EscapeString(buttonURL) + `" target="_blank" style="display:inline-block;padding:14px 32px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;">` + html.EscapeString(buttonLabel) + `</a>
-                  </td>
-                </tr>
-              </table>
-              <p style="margin:24px 0 0;font-size:12px;line-height:1.6;color:#9a9a9a;">如果按鈕沒有反應，請複製這個網址到瀏覽器開啟：<br>` + html.EscapeString(buttonURL) + `</p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`
+	return out
+}
+
+// InfoEmail renders a notice with no button (e.g. an application receipt or a
+// rejection whose call to action is replying by email) in the designed layout.
+func InfoEmail(heading string, paragraphs []string) string {
+	return renderSecurityEmail(securityEmailData{
+		Title:      heading,
+		Preheader:  firstOrEmpty(paragraphs),
+		Eyebrow:    "S.T.A 通知",
+		Heading:    heading,
+		Paragraphs: paragraphs,
+		FooterNote: "這是系統自動寄出的通知。",
+	})
+}
+
+// ButtonEmail renders a heading, paragraphs and one call-to-action button in
+// the designed layout. The URL also appears in the copy-the-link fallback.
+func ButtonEmail(heading string, paragraphs []string, buttonLabel, buttonURL string) string {
+	return renderSecurityEmail(securityEmailData{
+		Title:       heading,
+		Preheader:   firstOrEmpty(paragraphs),
+		Eyebrow:     "S.T.A 通知",
+		Heading:     heading,
+		Paragraphs:  paragraphs,
+		ButtonLabel: buttonLabel,
+		ButtonURL:   buttonURL,
+		FooterNote:  "這是系統自動寄出的通知，請勿直接回覆。",
+	})
+}
+
+func firstOrEmpty(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
 }
