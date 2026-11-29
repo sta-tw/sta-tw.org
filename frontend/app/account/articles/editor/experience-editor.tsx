@@ -33,6 +33,8 @@ import {
     type MyExperience
 } from "../../../lib/api/content";
 import {
+    ARTICLE_FORMAT_FIELDS,
+    ARTICLE_FORMAT_TEMPLATE,
     ARTICLE_IMPORT_ACCEPT,
     ARTICLE_IMPORT_MAX_BYTES,
     ArticleFormatError,
@@ -108,7 +110,10 @@ function EditorForm({ experience }: { experience: MyExperience | null }) {
     function applyImport(article: ImportedArticle, fileName: string) {
         setTitle(article.title.slice(0, EXPERIENCE_TITLE_MAX_LENGTH));
         setBody(article.body);
-        if (article.summary) setSummary(article.summary.slice(0, EXPERIENCE_SUMMARY_MAX_LENGTH));
+        if (article.description) {
+            setSummary(article.description.slice(0, EXPERIENCE_SUMMARY_MAX_LENGTH));
+        }
+        if (article.author) setAuthorType(article.author);
         if (article.tags.length) setTags(normalizeTags([...tags, ...article.tags]));
         setImportedFrom(fileName);
     }
@@ -305,7 +310,7 @@ function ModeChooser({
             value: "import" as const,
             icon: <FileText aria-hidden className="size-6" />,
             title: "匯入現成文章",
-            description: "已經在 Blog 或 HackMD 寫好，最上方有 title: 並以 --- 分隔內文。"
+            description: "已經在 Blog 或 HackMD 寫好的 .md 檔，依標準格式自動帶入。"
         },
         {
             value: "manual" as const,
@@ -349,13 +354,6 @@ function ModeChooser({
         </fieldset>
     );
 }
-
-const FORMAT_EXAMPLE = `---
-title: 我的特選準備心得
-tags: [資工, 清大]
----
-
-這裡開始是內文……`;
 
 /** Blog / HackMD import: needs a `title:` header and a `---` line before
  * the body; otherwise the user is sent to write the article by hand. */
@@ -401,25 +399,20 @@ function ImportPanel({
                         選擇文章檔案
                     </h2>
                     <p className="font-sans text-sm text-copy-muted">
-                        支援 .md（HackMD 選「下載 → Markdown」）與 .docx，上限{" "}
-                        {formatBytes(ARTICLE_IMPORT_MAX_BYTES)}。系統會讀取最上方的 title:
-                        作為標題，--- 分隔線以下作為內文。
+                        只支援 .md（HackMD 選「下載 → Markdown」），上限{" "}
+                        {formatBytes(ARTICLE_IMPORT_MAX_BYTES)}，格式請依下方「支援格式標準」。
                     </p>
                 </div>
                 <div className="shrink-0 whitespace-nowrap">
                     <FileUpload
-                        accept={`${ARTICLE_IMPORT_ACCEPT.markdown},${ARTICLE_IMPORT_ACCEPT.docx}`}
+                        accept={ARTICLE_IMPORT_ACCEPT}
                         label={importedFrom ? "重新選擇檔案" : "選擇檔案"}
                         disabled={pending !== null}
                         onFileSelected={pick}
                     />
                 </div>
             </div>
-            {!importedFrom && (
-                <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-ink/5 px-4 py-3 font-mono text-xs leading-relaxed text-ink sm:text-sm">
-                    {FORMAT_EXAMPLE}
-                </pre>
-            )}
+            <FormatGuide collapsed={importedFrom !== null} />
             {pending && <StatusText>正在讀取檔案…</StatusText>}
             {importedFrom && !pending && (
                 <StatusText tone="success">
@@ -429,8 +422,8 @@ function ImportPanel({
             {unrecognized && (
                 <div className="flex flex-col gap-3 rounded-[var(--radius-control)] border border-danger/30 bg-danger/5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                     <p className="font-sans text-sm text-danger">
-                        無法偵測文章的標題與內文（需要最上方有 title:，並以 ---
-                        分隔內文）。請改用手動撰寫新建文章。
+                        無法偵測文章格式（需為 .md，並依「支援格式標準」以 --- 夾住 title
+                        等欄位）。請改用手動撰寫新建文章。
                     </p>
                     <Button
                         type="button"
@@ -445,6 +438,68 @@ function ImportPanel({
             )}
             <ErrorText>{error}</ErrorText>
         </section>
+    );
+}
+
+/** 支援格式標準: the one header layout imports accept, with a copy/download. */
+function FormatGuide({ collapsed }: { collapsed: boolean }) {
+    const [copied, setCopied] = useState(false);
+
+    function download() {
+        const url = URL.createObjectURL(
+            new Blob([ARTICLE_FORMAT_TEMPLATE], { type: "text/markdown;charset=utf-8" })
+        );
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "sta-article-template.md";
+        link.click();
+        URL.revokeObjectURL(url);
+    }
+
+    function copy() {
+        void navigator.clipboard?.writeText(ARTICLE_FORMAT_TEMPLATE).then(() => setCopied(true));
+    }
+
+    return (
+        <details
+            key={collapsed ? "collapsed" : "open"}
+            open={!collapsed}
+            className="rounded-[var(--radius-control)] bg-ink/5 px-4 py-3"
+        >
+            <summary className="cursor-pointer font-sans text-sm font-medium text-ink">
+                支援格式標準
+            </summary>
+            <div className="mt-3 flex flex-col gap-3">
+                <p className="font-sans text-sm text-copy-muted">
+                    檔案最上方以兩條 --- 夾住欄位，下面接內文。一般 Blog 與 HackMD 檔案通常已有
+                    title、description、tag，只需補上 auth。
+                </p>
+                <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-surface px-4 py-3 font-mono text-xs leading-relaxed text-ink sm:text-sm">
+                    {ARTICLE_FORMAT_TEMPLATE}
+                </pre>
+                <dl className="grid gap-x-4 gap-y-1.5 font-sans text-sm sm:grid-cols-[auto_1fr]">
+                    {ARTICLE_FORMAT_FIELDS.map((field) => (
+                        <div key={field.key} className="contents">
+                            <dt className="font-mono text-ink">
+                                {field.key}
+                                <span className="ml-2 font-sans text-copy-muted">
+                                    {field.label}
+                                </span>
+                            </dt>
+                            <dd className="text-copy-muted">{field.note}</dd>
+                        </div>
+                    ))}
+                </dl>
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" variant="secondary" size="sm" onClick={copy}>
+                        {copied ? "已複製" : "複製範本"}
+                    </Button>
+                    <Button type="button" variant="secondary" size="sm" onClick={download}>
+                        下載範本 .md
+                    </Button>
+                </div>
+            </div>
+        </details>
     );
 }
 
