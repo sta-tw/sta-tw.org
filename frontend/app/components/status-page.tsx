@@ -51,6 +51,7 @@ export default function StatusPage({
                             alt="S.T.A Logo"
                             width={32}
                             height={32}
+                            priority
                         />
                         <span className="font-serif text-lg leading-tight tracking-[-0.02em] text-ink sm:text-2xl">
                             S.T.A<span className="mx-2">|</span>特殊選才資源網
