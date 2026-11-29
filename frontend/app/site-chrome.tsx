@@ -8,16 +8,23 @@ import { CurrentAccountProvider } from "./lib/current-account";
 export default function SiteChrome({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
-    // The preview host's maintenance page stands alone: its nav would only
-    // lead back to the maintenance page.
-    const bare =
-        isAdminRoute || pathname === "/maintenance" || pathname.startsWith("/maintenance/");
 
     return (
         <CurrentAccountProvider>
-            {!bare ? <Navbar /> : null}
+            {/* data-site-chrome: hidden by CSS on standalone pages (globals.css).
+                The preview host serves the maintenance page under any URL, so
+                the pathname cannot decide this. */}
+            {!isAdminRoute ? (
+                <div className="contents" data-site-chrome>
+                    <Navbar />
+                </div>
+            ) : null}
             {children}
-            {!bare ? <Footer /> : null}
+            {!isAdminRoute ? (
+                <div className="contents" data-site-chrome>
+                    <Footer />
+                </div>
+            ) : null}
         </CurrentAccountProvider>
     );
 }

@@ -33,10 +33,10 @@ xn--w2x.tw {
 
 		# Maintenance mode is toggled in 管理總覽 (app_settings
 		# preview_maintenance_mode). GET /api/v1/preview-gate decides per request:
-		# 200 = mode off, serve the stable site; 204 = mode on and signed in,
-		# serve the preview; 401 = mode on, not signed in: login, the maintenance
-		# page and static assets come from the preview, everything else is
-		# redirected to /maintenance/.
+		# 200 = mode off, serve the stable site; 204 = mode on and an admin is
+		# signed in, serve the preview; 401/403 = mode on, not an admin: login and
+		# static assets come from the preview, / shows the maintenance page (the
+		# URL stays /), every other path redirects to /.
 		handle {
 			reverse_proxy api:8080 {
 				method GET
@@ -54,12 +54,17 @@ xn--w2x.tw {
 				}
 				@maintenance status 401 403
 				handle_response @maintenance {
-					@previewPublic path /login /login/* /maintenance /maintenance/* /_next/* /favicon.ico /logo.svg /features/*
+					@previewPublic path /login /login/* /oauth/* /_next/* /favicon.ico /logo.svg /features/*
 					handle @previewPublic {
 						reverse_proxy {$STA_XN_PREVIEW_UPSTREAM:sta-xn-pr15-frontend-20261128:3000}
 					}
+					@root path /
+					handle @root {
+						rewrite * /maintenance/
+						reverse_proxy {$STA_XN_PREVIEW_UPSTREAM:sta-xn-pr15-frontend-20261128:3000}
+					}
 					handle {
-						redir * /maintenance/ 302
+						redir * / 302
 					}
 				}
 				@gateUnavailable status 5xx

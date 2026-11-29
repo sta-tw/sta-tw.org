@@ -35,6 +35,7 @@ export default function StatusPage({
 }: StatusPageProps) {
     return (
         <main
+            data-standalone-page={standaloneBrandHref ? "" : undefined}
             className={twMerge(
                 "relative isolate flex min-h-[calc(100svh-4.5rem)] flex-1 overflow-hidden bg-surface",
                 standaloneBrandHref && "min-h-svh flex-col"
