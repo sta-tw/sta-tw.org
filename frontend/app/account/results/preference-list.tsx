@@ -55,9 +55,6 @@ const willingnessOptions = [...WILLINGNESS_VALUES].reverse().map((value) => ({
 const rowClass =
     "flex flex-col gap-3 rounded-[var(--radius-panel)] border border-ink/10 bg-surface p-3 sm:p-4";
 
-const badgeClass =
-    "flex min-h-12 w-10 shrink-0 sm:w-12 items-center justify-center rounded-[var(--radius-control)] font-sans font-medium text-ink";
-
 const pillClass =
     "shrink-0 rounded-full bg-accent-yellow px-3 py-1 font-sans text-sm font-medium text-ink";
 
@@ -333,60 +330,65 @@ function RankedRow({
             style={{ transform: CSS.Transform.toString(transform), transition }}
             className={twMerge(rowClass, isDragging && "relative z-10 shadow-[var(--shadow-card)]")}
         >
-            <div className="flex flex-wrap items-stretch gap-x-2 gap-y-3 sm:gap-x-4">
-                {sortable && (
-                    <button
-                        ref={setActivatorNodeRef}
-                        type="button"
-                        {...attributes}
-                        {...listeners}
-                        aria-label={`調整「${nameOf(application)}」的志願序，目前第 ${rank} 志願`}
-                        aria-describedby="preference-drag-hint"
-                        className="-ml-1 flex w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-[var(--radius-small)] text-copy-muted focus-ring hover:text-ink active:cursor-grabbing"
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-3 sm:flex-nowrap sm:gap-x-4">
+                <div className="flex min-w-0 flex-1 basis-full items-center gap-3 sm:basis-auto sm:gap-4">
+                    {sortable && (
+                        <button
+                            ref={setActivatorNodeRef}
+                            type="button"
+                            {...attributes}
+                            {...listeners}
+                            aria-label={`調整「${nameOf(application)}」的志願序，目前第 ${rank} 志願`}
+                            aria-describedby="preference-drag-hint"
+                            className="-mx-1 flex h-10 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-[var(--radius-small)] text-copy-muted focus-ring hover:text-ink active:cursor-grabbing"
+                        >
+                            <GripVertical aria-hidden className="size-5" />
+                        </button>
+                    )}
+                    <span
+                        aria-label={`第 ${rank} 志願`}
+                        className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent-green font-sans text-lg font-medium text-ink"
                     >
-                        <GripVertical aria-hidden className="size-5" />
-                    </button>
-                )}
-                <span
-                    aria-label={`第 ${rank} 志願`}
-                    className={twMerge(badgeClass, "bg-accent-green text-xl")}
-                >
-                    {rank}
-                </span>
-                <div className="min-w-0 flex-1 basis-0 self-center">
-                    <ProgramName application={application} />
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 font-sans text-sm text-copy-muted">
-                        <span>准考證號碼：末四碼 {application.candidate_number_last4}</span>
-                        {pendingCorrection ? (
-                            <span className={twMerge(pillClass, "py-0.5")}>更正申請審核中</span>
-                        ) : (
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                className="h-8 px-3"
-                                aria-expanded={correcting}
-                                onClick={() => setCorrecting((value) => !value)}
-                            >
-                                {correcting ? "取消更正" : "申請更正"}
-                            </Button>
+                        {rank}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                        <ProgramName application={application} />
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-sans text-sm text-copy-muted">
+                            <span>准考證末四碼 {application.candidate_number_last4}</span>
+                            {pendingCorrection && (
+                                <span className={twMerge(pillClass, "py-0.5 text-xs")}>
+                                    更正申請審核中
+                                </span>
+                            )}
+                        </div>
+                        {pendingCorrection && latest?.status === "pending" && (
+                            <p className="mt-1 font-sans text-xs text-copy-muted">
+                                {formatDateTime(latest.created_at)} 送出，新號碼末四碼{" "}
+                                {latest.candidate_number_last4}
+                            </p>
+                        )}
+                        {rejected && (
+                            <p className="mt-1 font-sans text-sm break-words text-danger">
+                                上次更正申請已退回：{rejected.review_reason}
+                            </p>
                         )}
                     </div>
-                    {pendingCorrection && latest?.status === "pending" && (
-                        <p className="mt-1 font-sans text-xs text-copy-muted">
-                            {formatDateTime(latest.created_at)} 送出，新號碼末四碼{" "}
-                            {latest.candidate_number_last4}
-                        </p>
-                    )}
-                    {rejected && (
-                        <p className="mt-1 font-sans text-sm break-words text-danger">
-                            上次更正申請已退回：{rejected.review_reason}
-                        </p>
-                    )}
                 </div>
-                <div className="flex w-full items-start gap-2 lg:w-auto">
+                <div className="flex w-full items-center justify-end gap-2 sm:w-auto sm:shrink-0">
                     <WillingnessControl applicationID={application.id} />
-                    <div className="flex h-12 shrink-0 items-center">{remove.button}</div>
+                    {!pendingCorrection && (
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className="h-9 shrink-0 px-3"
+                            aria-expanded={correcting}
+                            onClick={() => setCorrecting((value) => !value)}
+                        >
+                            {correcting ? "取消更正" : "申請更正"}
+                        </Button>
+                    )}
+                    {remove.button}
                 </div>
             </div>
             <ErrorText>{remove.error}</ErrorText>
@@ -664,24 +666,24 @@ function WillingnessControl({ applicationID }: { applicationID: string }) {
 
     const current = ready?.result?.current_willingness;
 
+    if (!canRespond) {
+        return (
+            <span className="mr-auto inline-flex h-9 shrink-0 items-center rounded-full bg-ink/5 px-3 font-sans text-sm text-copy-muted sm:mr-0">
+                {state.status === "loading" ? "載入中…" : "放榜後填寫報到意願"}
+            </span>
+        );
+    }
+
     return (
-        <div className="flex w-full flex-col gap-1 lg:w-56 lg:shrink-0">
+        <div className="mr-auto flex min-w-0 flex-1 flex-col gap-1 sm:mr-0 sm:w-52 sm:flex-none">
             <Select
                 aria-label="報到意願"
                 value={current === undefined ? "" : String(current)}
-                placeholder={
-                    state.status === "loading"
-                        ? "載入中…"
-                        : canRespond
-                          ? "請選擇報到意願"
-                          : "放榜後開放填寫"
-                }
+                placeholder="請選擇報到意願"
                 options={willingnessOptions}
-                disabled={!canRespond || pending !== null}
+                disabled={pending !== null}
                 onChange={(event) => change(event.target.value)}
-                className={twMerge(
-                    canRespond && current === undefined && "border-accent-yellow-deep"
-                )}
+                className={twMerge("h-10", current === undefined && "border-accent-yellow-deep")}
             />
             {openInquiry?.response_deadline && (
                 <p className="font-sans text-xs text-copy-muted">
