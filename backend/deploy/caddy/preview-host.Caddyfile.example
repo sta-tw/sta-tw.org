@@ -35,8 +35,8 @@ xn--w2x.tw {
 		# preview_maintenance_mode). GET /api/v1/preview-gate decides per request:
 		# 200 = mode off, serve the stable site; 204 = mode on and signed in,
 		# serve the preview; 401 = mode on, not signed in: login, the maintenance
-		# page and static assets come from the preview, everything else shows
-		# the maintenance page.
+		# page and static assets come from the preview, everything else is
+		# redirected to /maintenance/.
 		handle {
 			reverse_proxy api:8080 {
 				method GET
@@ -59,8 +59,7 @@ xn--w2x.tw {
 						reverse_proxy {$STA_XN_PREVIEW_UPSTREAM:sta-xn-pr15-frontend-20261128:3000}
 					}
 					handle {
-						rewrite * /maintenance/
-						reverse_proxy {$STA_XN_PREVIEW_UPSTREAM:sta-xn-pr15-frontend-20261128:3000}
+						redir * /maintenance/ 302
 					}
 				}
 				@gateUnavailable status 5xx
