@@ -49,6 +49,9 @@ export interface LinkedIdentity {
     linked_at: string;
     /** Provider-side name to show, e.g. a Discord handle or Google email. */
     display?: string;
+    /** Discord linked before the Discord user ID was stored: relink to get
+     * DM notifications and role-based verification. */
+    needs_rebind?: boolean;
 }
 
 /** GET /api/v1/auth/identities — exposes provider and link time only. */

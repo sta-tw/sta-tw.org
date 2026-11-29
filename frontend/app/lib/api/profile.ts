@@ -99,8 +99,9 @@ export interface ProfileDetails {
 }
 
 export interface PrivacySettings {
-    /** "members" hides the public profile from signed-out visitors. */
-    profile_visibility: "public" | "members";
+    /** "members" hides the public profile from signed-out visitors;
+     * "private" hides it from everyone but you (and you can't be @mentioned). */
+    profile_visibility: "public" | "members" | "private";
     show_articles: boolean;
     show_portfolio: boolean;
 }

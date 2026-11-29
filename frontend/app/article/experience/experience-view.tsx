@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { getExperience, type TaggedExperience } from "../../lib/api/content";
 import { ApiError } from "../../lib/api/types";
 import { describeError } from "../../lib/describe-error";
+import { useViewPing } from "../../lib/use-view-ping";
 import Button from "../../components/button";
 import ArticleHeader from "../article-header";
 import { readingTimeOf } from "../article-format";
@@ -54,6 +55,8 @@ export default function ExperienceView() {
     const isLoading = Boolean(id) && state.id !== id;
     const experience = state.id === id ? state.experience : null;
     const error = state.id === id ? state.error : null;
+
+    useViewPing("experience", experience?.id);
 
     if (!id) {
         return <ArticleMessage message="缺少文章識別碼。" />;

@@ -18,7 +18,16 @@ const visibilityOptions: {
     description: string;
 }[] = [
     { value: "public", label: "公開", description: "任何人都能看到你的個人檔案頁面。" },
-    { value: "members", label: "僅登入會員", description: "只有登入的會員能看到你的個人檔案頁面。" }
+    {
+        value: "members",
+        label: "僅登入會員",
+        description: "只有登入的會員能看到你的個人檔案頁面。"
+    },
+    {
+        value: "private",
+        label: "不公開（只有自己）",
+        description: "只有你自己能看到你的個人檔案頁面，其他人也無法在論壇提及你。"
+    }
 ];
 
 const loadSettings = (signal: AbortSignal) =>
