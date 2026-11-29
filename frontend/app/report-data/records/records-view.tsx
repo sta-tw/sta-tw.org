@@ -9,30 +9,25 @@ import Field from "../../components/field";
 import { Input } from "../../components/input";
 import Select from "../../components/select";
 import { EmptyState, LoadingState } from "../../components/status";
-import { currentRocYear, rocYearOptions } from "../../lib/format";
 import {
+    getDisplayLatestAcademicYear,
     getPublishedBrochurePreviewURL,
     listAllAdmissionPrograms,
     listPublishedBrochures,
     type AdmissionProgram
 } from "../../lib/api/admissions";
 import { programHref } from "../../lib/routes";
-
-const latestAcademicYear = Math.max(116, currentRocYear());
-const academicYears = Array.from(
-    { length: latestAcademicYear - 103 },
-    (_, index) => latestAcademicYear - index
-);
-const yearOptions = [
-    { value: "all", label: "全部學年度" },
-    ...rocYearOptions({ from: 104, to: latestAcademicYear, suffix: " 學年度" })
-];
+import {
+    admissionAcademicYears,
+    displayRecordStatistic,
+    secondStageRecordValue
+} from "../../lib/admissions-year";
 const pageSize = 40;
 
 const countFields = [
     { key: "admission_quota", label: "招生名額" },
     { key: "applicant_count", label: "報名" },
-    { key: "interview_count", label: "面試" },
+    { key: "interview_count", label: "二階" },
     { key: "admitted_count", label: "正取" },
     { key: "waitlisted_count", label: "備取" },
     { key: "promoted_count", label: "遞補" }
@@ -47,12 +42,18 @@ function normalizeSearch(value: string) {
     return value.replace(/\s+/g, "").replace(/台/g, "臺").toLocaleLowerCase("zh-TW");
 }
 
-function displayCount(value: string | number | undefined, academicYear: number) {
-    const text = String(value ?? "").trim();
-    if (["", "-", "—", "待統計", "尚未公告", "暫無資料"].includes(text)) {
-        return academicYear >= latestAcademicYear ? "尚未公告" : "暫無資料";
-    }
-    return text;
+function displayProgramCount(
+    program: AdmissionProgram,
+    field: (typeof countFields)[number],
+    displayLatestAcademicYear: number
+) {
+    const value =
+        field.key === "admission_quota"
+            ? program.admission_quota_display?.trim() || String(program.admission_quota)
+            : field.key === "interview_count"
+              ? secondStageRecordValue(program.interview_count, program.notes)
+              : program[field.key];
+    return displayRecordStatistic(value, program.academic_year, displayLatestAcademicYear);
 }
 
 function BrochureStatus({
@@ -93,6 +94,7 @@ function BrochureStatus({
 
 export default function ReportDataRecordsView() {
     const [programs, setPrograms] = useState<AdmissionProgram[] | null>(null);
+    const [latestAcademicYear, setLatestAcademicYear] = useState<number | null>(null);
     const [error, setError] = useState(false);
     const [reloadToken, setReloadToken] = useState(0);
     const [yearFilter, setYearFilter] = useState("all");
@@ -102,40 +104,62 @@ export default function ReportDataRecordsView() {
         Record<string, BrochureAvailability>
     >({});
     const brochureRequests = useRef(new Set<string>());
+    const academicYears = useMemo(
+        () => admissionAcademicYears(latestAcademicYear ?? 0),
+        [latestAcademicYear]
+    );
+    const yearOptions = useMemo(
+        () => [
+            { value: "all", label: "全部學年度" },
+            ...academicYears.map((year) => ({ value: String(year), label: `${year} 學年度` }))
+        ],
+        [academicYears]
+    );
 
     useEffect(() => {
         const controller = new AbortController();
-        const years = academicYears;
-        void Promise.all(
-            years.map(async (academicYear) => {
-                const response = await listAllAdmissionPrograms({
-                    academicYear,
-                    signal: controller.signal
-                });
-                return response.data;
-            })
-        )
-            .then((results) => {
-                const allPrograms = results.flat();
-                allPrograms.sort((left, right) => {
-                    if (left.academic_year !== right.academic_year) {
-                        return right.academic_year - left.academic_year;
-                    }
-                    const schoolOrder = left.school_name.localeCompare(right.school_name, "zh-TW");
-                    return (
-                        schoolOrder ||
-                        left.admission_program_name.localeCompare(
-                            right.admission_program_name,
-                            "zh-TW"
-                        )
-                    );
-                });
-                setPrograms(allPrograms);
-                setError(false);
-            })
-            .catch(() => {
-                if (!controller.signal.aborted) setError(true);
+        void (async () => {
+            const displayLatestAcademicYear = await getDisplayLatestAcademicYear({
+                signal: controller.signal
             });
+            if (controller.signal.aborted) return;
+
+            setLatestAcademicYear(displayLatestAcademicYear);
+            setYearFilter((current) =>
+                current !== "all" && Number(current) > displayLatestAcademicYear ? "all" : current
+            );
+
+            const years = admissionAcademicYears(displayLatestAcademicYear);
+            const results = await Promise.all(
+                years.map(async (academicYear) => {
+                    const response = await listAllAdmissionPrograms({
+                        academicYear,
+                        signal: controller.signal
+                    });
+                    return response.data;
+                })
+            );
+            if (controller.signal.aborted) return;
+
+            const allPrograms = results.flat();
+            allPrograms.sort((left, right) => {
+                if (left.academic_year !== right.academic_year) {
+                    return right.academic_year - left.academic_year;
+                }
+                const schoolOrder = left.school_name.localeCompare(right.school_name, "zh-TW");
+                return (
+                    schoolOrder ||
+                    left.admission_program_name.localeCompare(right.admission_program_name, "zh-TW")
+                );
+            });
+            setPrograms(allPrograms);
+            setError(false);
+        })().catch(() => {
+            if (!controller.signal.aborted) {
+                setLatestAcademicYear(null);
+                setError(true);
+            }
+        });
         return () => controller.abort();
     }, [reloadToken]);
 
@@ -218,6 +242,7 @@ export default function ReportDataRecordsView() {
 
     function reload() {
         setPrograms(null);
+        setLatestAcademicYear(null);
         setError(false);
         setPage(1);
         brochureRequests.current.clear();
@@ -288,10 +313,14 @@ export default function ReportDataRecordsView() {
                         ) : (
                             <p>正在載入已公開的招生資料…</p>
                         )}
-                        <p>
-                            空白欄位：{latestAcademicYear} 學年度顯示「尚未公告」；
-                            {latestAcademicYear - 1} 學年度及更早年度顯示「暫無資料」。
-                        </p>
+                        {latestAcademicYear !== null && latestAcademicYear > 0 ? (
+                            <p>
+                                空白欄位：{latestAcademicYear} 學年度顯示「尚未公告」；
+                                {latestAcademicYear - 1} 學年度及更早年度顯示「暫無資料」。
+                            </p>
+                        ) : latestAcademicYear === 0 ? (
+                            <p>目前沒有可查詢的有效學年度。</p>
+                        ) : null}
                     </div>
 
                     {error ? (
@@ -395,9 +424,10 @@ export default function ReportDataRecordsView() {
                                                         key={field.key}
                                                         className="px-3 py-3 text-center whitespace-nowrap tabular-nums"
                                                     >
-                                                        {displayCount(
-                                                            program[field.key],
-                                                            program.academic_year
+                                                        {displayProgramCount(
+                                                            program,
+                                                            field,
+                                                            latestAcademicYear ?? 0
                                                         )}
                                                     </td>
                                                 ))}
@@ -458,9 +488,10 @@ export default function ReportDataRecordsView() {
                                                         {field.label}
                                                     </dt>
                                                     <dd className="font-bold text-ink tabular-nums">
-                                                        {displayCount(
-                                                            program[field.key],
-                                                            program.academic_year
+                                                        {displayProgramCount(
+                                                            program,
+                                                            field,
+                                                            latestAcademicYear ?? 0
                                                         )}
                                                     </dd>
                                                 </div>

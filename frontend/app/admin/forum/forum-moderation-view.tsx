@@ -252,7 +252,9 @@ function ThreadRow({
                 <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                         <p className="font-serif text-lg text-ink">{thread.title}</p>
-                        <Badge tone={threadStatusTone[thread.status]}>{threadStatusLabel[thread.status]}</Badge>
+                        <Badge tone={threadStatusTone[thread.status]}>
+                            {threadStatusLabel[thread.status]}
+                        </Badge>
                     </div>
                     <p className="mt-1 font-sans text-xs text-ink/50">
                         發文者：{thread.author_username} ・ {formatDate(thread.created_at)}
@@ -265,7 +267,11 @@ function ThreadRow({
                         className="inline-flex items-center gap-1 font-sans text-sm text-ink/70 hover:text-ink"
                     >
                         查看內容
-                        {expanded ? <ChevronUp className="h-4 w-4" aria-hidden /> : <ChevronDown className="h-4 w-4" aria-hidden />}
+                        {expanded ? (
+                            <ChevronUp className="h-4 w-4" aria-hidden />
+                        ) : (
+                            <ChevronDown className="h-4 w-4" aria-hidden />
+                        )}
                     </button>
                     {!removed && !archived && (
                         <button
@@ -333,7 +339,11 @@ function ThreadRow({
                                     mfaCode={mfaCode}
                                     onChanged={(postId, status) =>
                                         setPosts((prev) =>
-                                            prev ? prev.map((p) => (p.id === postId ? { ...p, status } : p)) : prev
+                                            prev
+                                                ? prev.map((p) =>
+                                                      p.id === postId ? { ...p, status } : p
+                                                  )
+                                                : prev
                                         )
                                     }
                                 />
@@ -385,6 +395,7 @@ export default function ForumModerationView() {
     }
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         load();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mfaCode]);
@@ -394,7 +405,7 @@ export default function ForumModerationView() {
             <div>
                 <h1 className="font-serif text-2xl text-ink">論壇管理</h1>
                 <p className="mt-2 font-sans text-sm text-ink/60">
-                    發文與回覆已限制為通過學校或畢業生身份驗證的帳號，每則討論串與回覆都記錄了發文者帳號，方便追查不當言論。「關閉回覆」會保留討論串內容但停止接受新回覆；「刪除」會把內容從公開論壇上移除；「封存」同樣會下架內容，僅管理員看得到，且無法透過介面復原。
+                    發文與回覆已限制為通過身份驗證的帳號，每則討論串與回覆都記錄了發文者帳號，方便追查不當言論。「關閉回覆」會保留討論串內容但停止接受新回覆；「刪除」會把內容從公開論壇上移除；「封存」同樣會下架內容，僅管理員看得到，且無法透過介面復原。
                 </p>
             </div>
 
@@ -408,7 +419,12 @@ export default function ForumModerationView() {
             ) : (
                 <div className="flex flex-col gap-3">
                     {(threads ?? []).map((thread) => (
-                        <ThreadRow key={thread.id} thread={thread} mfaCode={mfaCode || ""} onChanged={load} />
+                        <ThreadRow
+                            key={thread.id}
+                            thread={thread}
+                            mfaCode={mfaCode || ""}
+                            onChanged={load}
+                        />
                     ))}
                 </div>
             )}

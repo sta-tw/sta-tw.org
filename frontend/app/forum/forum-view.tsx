@@ -130,7 +130,7 @@ function ThreadList({
                 <div>
                     <h1 className="font-serif text-hero-subtitle text-ink">討論區</h1>
                     <p className="mt-2 font-sans text-copy-muted">
-                        全站公開的討論空間，所有人都能瀏覽；需要通過學校信箱或畢業生身份驗證才能發文與回覆。
+                        全站公開的討論空間，所有人都能瀏覽；完成身分驗證後才能發文與回覆。
                     </p>
                 </div>
                 {canPost ? (

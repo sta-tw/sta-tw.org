@@ -1,7 +1,9 @@
+import type { IdentityStatus } from "./profile";
+
 export interface Account {
     id: string;
     username: string;
-    identity_status: "temporary" | "student" | "senior";
+    identity_status: IdentityStatus;
     account_status: "pending_verification" | "active" | "suspended" | "deleted";
     email_verified: boolean;
 }

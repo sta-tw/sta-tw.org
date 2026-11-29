@@ -102,7 +102,8 @@ export function excerptOf(body: string, length = 140) {
 export const experienceExcerpt = (experience: Pick<TaggedExperience, "body" | "summary">) =>
     experience.summary.trim() || excerptOf(experience.body);
 
-function withExtras<T extends Experience>(experience: T): T & ExperienceExtras {
+/** Fills the optional tags/summary/thumbnail fields with their defaults. */
+export function withExtras<T extends Experience>(experience: T): T & ExperienceExtras {
     return {
         ...experience,
         tags: experience.tags ?? [],

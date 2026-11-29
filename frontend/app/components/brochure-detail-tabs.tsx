@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Image from "next/image";
 import {
     Award,
     CalendarPlus,
@@ -9,12 +10,13 @@ import {
     CircleX,
     ClipboardPenLine,
     Download,
-    ExternalLink
+    ExternalLink,
+    Globe2
 } from "lucide-react";
 import Checkbox from "./checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
 import type { Brochure, BrochureFact, BrochureTimelineItem } from "../lib/brochure-types";
-import type { OpenGraphPreview } from "../lib/open-graph";
+import type { ExternalLinkPreview } from "../lib/link-previews";
 import {
     createCalendarEvents,
     getCalendarStatus,
@@ -29,6 +31,7 @@ import {
     type BrochureDocument
 } from "../lib/api/admissions";
 import { ApiError } from "../lib/api/types";
+import { displayHistoricalStatistic } from "../lib/admissions-brochures";
 
 // A pending batch survives the redirect to Google and back (the page fully
 // reloads on that round trip, so React state can't carry it) — stashed here
@@ -58,7 +61,7 @@ function takePendingCalendarEvents(): CalendarEventInput[] | null {
 
 type BrochureDetailTabsProps = {
     brochure: Brochure;
-    externalLinkPreviews: OpenGraphPreview[];
+    externalLinkPreviews: ExternalLinkPreview[];
     downloadUrl?: string;
     previewUrl?: string;
     schoolCode: string;
@@ -147,7 +150,7 @@ export default function BrochureDetailTabs({
                 <OverviewTab brochure={brochure} />
             </TabsContent>
             <TabsContent value="about">
-                <ExternalLinksTab brochure={brochure} previews={externalLinkPreviews} />
+                <ExternalLinksTab previews={externalLinkPreviews} />
             </TabsContent>
             <TabsContent value="registration">
                 <RegistrationTab brochure={brochure} />
@@ -188,18 +191,8 @@ function OverviewTab({ brochure }: Pick<BrochureDetailTabsProps, "brochure">) {
     );
 }
 
-function ExternalLinksTab({
-    brochure,
-    previews
-}: Pick<BrochureDetailTabsProps, "brochure"> & { previews: OpenGraphPreview[] }) {
-    const pinnedLinks = [
-        brochure.schoolOfficialUrl ? { label: "學校官網", url: brochure.schoolOfficialUrl } : null,
-        brochure.departmentOfficialUrl
-            ? { label: "系網", url: brochure.departmentOfficialUrl }
-            : null
-    ].filter((link): link is { label: string; url: string } => link !== null);
-
-    if (pinnedLinks.length === 0 && previews.length === 0) {
+function ExternalLinksTab({ previews }: { previews: ExternalLinkPreview[] }) {
+    if (previews.length === 0) {
         return (
             <div className="mt-8 rounded-[var(--radius-panel)] border border-dashed border-ink/20 bg-surface/55 px-5 py-10 text-center sm:mt-10">
                 <p className="font-sans text-base text-ink/65">目前沒有可用的相關連結。</p>
@@ -209,64 +202,59 @@ function ExternalLinksTab({
 
     return (
         <div className="mt-8 flex flex-col gap-6 sm:mt-10">
-            {pinnedLinks.length > 0 ? (
-                <ul className="flex flex-wrap gap-2">
-                    {pinnedLinks.map((link) => (
-                        <li key={link.label}>
-                            <a
-                                href={link.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-full bg-accent-green-strong px-4 font-sans text-sm font-medium whitespace-nowrap text-ink focus-ring transition-colors hover:bg-accent-green"
-                            >
-                                {link.label}
-                                <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
-                            </a>
-                        </li>
-                    ))}
-                </ul>
-            ) : null}
-            {previews.length > 0 ? (
-                <ul className="space-y-4 sm:space-y-5">
-                    {previews.map((preview) => (
-                        <li key={preview.url}>
-                            <a
-                                href={preview.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="group grid overflow-hidden rounded-[var(--radius-panel)] border border-ink/10 bg-surface/80 focus-ring transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-[var(--shadow-card)] sm:grid-cols-[14rem_minmax(0,1fr)]"
-                            >
-                                <div
-                                    aria-hidden
-                                    className="min-h-40 bg-accent-green/60 bg-cover bg-center sm:min-h-full"
-                                    style={
-                                        preview.imageUrl
-                                            ? { backgroundImage: `url(\"${preview.imageUrl}\")` }
-                                            : undefined
-                                    }
-                                />
-                                <div className="min-w-0 p-5 sm:p-6">
-                                    <p className="font-sans text-sm text-ink/55">
-                                        {preview.siteName}
-                                    </p>
-                                    <h2 className="mt-2 flex items-start gap-2 font-sans text-xl leading-snug font-medium text-ink sm:text-2xl">
-                                        <span>{preview.title}</span>
-                                        <ExternalLink
-                                            aria-hidden
-                                            className="mt-1 h-4 w-4 shrink-0 text-ink/55"
-                                        />
-                                    </h2>
-                                    {preview.description && (
-                                        <p className="mt-4 line-clamp-3 font-sans text-base leading-7 text-ink/70">
-                                            {preview.description}
-                                        </p>
-                                    )}
-                                </div>
-                            </a>
-                        </li>
-                    ))}
-                </ul>
-            ) : null}
+            <ul className="space-y-4 sm:space-y-5">
+                {previews.map((preview) => (
+                    <li key={preview.url}>
+                        <a
+                            href={preview.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="group grid overflow-hidden rounded-[var(--radius-panel)] border border-ink/10 bg-surface/80 focus-ring transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-[var(--shadow-card)] sm:grid-cols-[14rem_minmax(0,1fr)]"
+                        >
+                            <PreviewThumbnail
+                                key={`${preview.url}:${preview.imageUrl ?? ""}`}
+                                imageUrl={preview.imageUrl}
+                                imageIsIcon={preview.imageIsIcon}
+                            />
+                            <div className="min-w-0 p-5 sm:p-6">
+                                <p className="font-sans text-sm text-ink/55">{preview.siteName}</p>
+                                <h2 className="mt-2 flex items-start gap-2 font-sans text-xl leading-snug font-medium text-ink sm:text-2xl">
+                                    <span>{preview.title}</span>
+                                    <ExternalLink
+                                        aria-hidden
+                                        className="mt-1 h-4 w-4 shrink-0 text-ink/55"
+                                    />
+                                </h2>
+                            </div>
+                        </a>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
+
+function PreviewThumbnail({ imageUrl, imageIsIcon }: { imageUrl?: string; imageIsIcon?: boolean }) {
+    const [imageFailed, setImageFailed] = useState(false);
+
+    return (
+        <div className="relative min-h-40 bg-accent-green/60 sm:min-h-full">
+            {imageUrl && !imageFailed ? (
+                <Image
+                    src={imageUrl}
+                    alt=""
+                    fill
+                    sizes="(min-width: 640px) 224px, 100vw"
+                    unoptimized
+                    referrerPolicy="no-referrer"
+                    className={imageIsIcon ? "object-contain p-8" : "object-cover"}
+                    onError={() => setImageFailed(true)}
+                />
+            ) : (
+                <div className="absolute inset-0 flex items-center justify-center text-ink/30">
+                    <Globe2 aria-hidden className="h-12 w-12" />
+                </div>
+            )}
         </div>
     );
 }
@@ -686,14 +674,18 @@ function TimelineItem({
                 <h3 className="font-sans text-base leading-snug font-medium text-ink sm:text-lg">
                     {item.title}
                 </h3>
+                <p
+                    className={`mt-1 font-sans text-sm leading-relaxed sm:text-base ${
+                        item.highlightDate ? "font-semibold text-[#ED756A]" : "text-ink/70"
+                    }`}
+                >
+                    {item.date}
+                </p>
                 {item.notes && (
                     <p className="mt-1 font-sans text-sm leading-relaxed text-ink/55 sm:text-base">
                         {item.notes}
                     </p>
                 )}
-                <p className="mt-1 font-sans text-sm leading-relaxed text-ink/70 sm:text-base">
-                    {item.date}
-                </p>
                 {linked && (
                     <p className="mt-1 font-sans text-xs text-disabled">
                         {removing ? "移除中…" : "已加入 Google 日曆"}
@@ -747,17 +739,34 @@ function HistoryTab({
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-ink/15 text-ink/75">
-                            {brochure.history.map((row) => (
-                                <tr key={row.year} className="divide-x divide-ink/15">
-                                    <td className="px-4 py-3">{row.year}</td>
-                                    <td className="px-4 py-3">{row.quota}</td>
-                                    <td className="px-4 py-3">{row.applicants}</td>
-                                    <td className="px-4 py-3">{row.admitted}</td>
-                                    <td className="px-4 py-3">{row.waitlisted}</td>
-                                    <td className="px-4 py-3">{row.promoted}</td>
-                                    <td className="px-4 py-3">{row.notes}</td>
-                                </tr>
-                            ))}
+                            {brochure.history.map((row) => {
+                                const academicYear = Number(row.year);
+                                const displayStatistic = (value: string) =>
+                                    displayHistoricalStatistic(
+                                        value,
+                                        academicYear,
+                                        currentAcademicYear
+                                    );
+                                return (
+                                    <tr key={row.year} className="divide-x divide-ink/15">
+                                        <td className="px-4 py-3">{row.year}</td>
+                                        <td className="px-4 py-3">{displayStatistic(row.quota)}</td>
+                                        <td className="px-4 py-3">
+                                            {displayStatistic(row.applicants)}
+                                        </td>
+                                        <td className="px-4 py-3">
+                                            {displayStatistic(row.admitted)}
+                                        </td>
+                                        <td className="px-4 py-3">
+                                            {displayStatistic(row.waitlisted)}
+                                        </td>
+                                        <td className="px-4 py-3">
+                                            {displayStatistic(row.promoted)}
+                                        </td>
+                                        <td className="px-4 py-3">{row.notes}</td>
+                                    </tr>
+                                );
+                            })}
                         </tbody>
                     </table>
                 </div>

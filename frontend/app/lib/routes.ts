@@ -1,6 +1,8 @@
 /** Links to the site's dynamic pages. Every path ends in "/" to match
  * next.config's trailingSlash: true (no redirect hop). */
 
+import { experienceShortIDFromUUID } from "./experience-slug";
+
 export { loginHref } from "./login-redirect";
 
 /** A brochure program page. */
@@ -8,12 +10,17 @@ export function programHref(identifier: string) {
     return `/bochures/program/${encodeURIComponent(identifier)}/`;
 }
 
-/** A published experience article. */
+/** A published experience article at its canonical short-ID path; the
+ * legacy ?id= page only remains as a redirect. */
 export function experienceHref(id: string) {
-    return `/article/experience/?id=${encodeURIComponent(id)}`;
+    try {
+        return `/article/experience/${experienceShortIDFromUUID(id)}/`;
+    } catch {
+        return `/article/experience/?id=${encodeURIComponent(id)}`;
+    }
 }
 
-/** Someone's public profile; `segment` is a username or custom slug. */
+/** Someone's public profile, addressed by their configured custom slug. */
 export function userHref(segment: string) {
     return `/user/${encodeURIComponent(segment)}/`;
 }

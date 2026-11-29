@@ -1,4 +1,11 @@
 import { apiFetch } from "./client";
+import type { ExperienceThumbnail } from "./content";
+import type { Portfolio, PortfolioReviewStatus } from "./portfolio";
+import type {
+    IdentityStatus,
+    SchoolIdentityVerificationStatus,
+    VerifiedIdentityType
+} from "./profile";
 import type { Page } from "./forum";
 import type { SitePolicyDocuments, SitePolicyKey } from "./site-policies";
 
@@ -18,6 +25,8 @@ export interface AdminStats {
         deleted: number;
         students: number;
         seniors: number;
+        parents: number;
+        educators: number;
         verified: number;
     };
     applications: {
@@ -72,12 +81,14 @@ export function setAdmissionsDisplayLatestYear(academicYear: number, mfaCode?: s
 // --- users --------------------------------------------------------------
 
 export type AccountStatus = "active" | "pending_verification" | "suspended" | "deleted";
-export type IdentityStatus = "temporary" | "student" | "senior";
+export type { IdentityStatus } from "./profile";
 
 export interface AdminUser {
     id: string;
     username: string;
     identity_status: IdentityStatus;
+    school_identity_verified: boolean;
+    identity_type: VerifiedIdentityType | null;
     account_status: AccountStatus;
     email_verified: boolean;
     is_admin: boolean;
@@ -111,7 +122,8 @@ export interface AdminProfileLink {
 
 export interface ListUsersFilter {
     status?: AccountStatus;
-    identity?: IdentityStatus;
+    verification?: SchoolIdentityVerificationStatus;
+    identity?: VerifiedIdentityType;
     role?: "admin";
     q?: string;
     cursor?: string;
@@ -368,6 +380,66 @@ export function setAdminSitePolicy(policy: SitePolicyKey, value: string, mfaCode
     });
 }
 
+// --- article moderation --------------------------------------------------
+
+export type ExperienceReviewStatus = "draft" | "pending_review" | "approved" | "rejected";
+
+export interface AdminExperienceRevision {
+    id: string;
+    experience_id: string;
+    account_id: string;
+    author_username: string;
+    visibility: "hidden" | "published" | "unpublished";
+    review_status: ExperienceReviewStatus;
+    rejection_reason?: string;
+    title: string;
+    body_preview?: string;
+    body?: string;
+    author_type: string;
+    admission_outcome: string;
+    revision_number: number;
+    /** The revision's own tags; older backends omit it. */
+    tags?: string[];
+    /** Author-written card summary; "" falls back to a body excerpt. */
+    summary?: string;
+    thumbnail?: ExperienceThumbnail;
+    created_at: string;
+    updated_at: string;
+}
+
+/** GET /api/v1/admin/experience-revisions — MFA-protected article review queue. */
+export function adminListExperienceRevisions(
+    reviewStatus?: ExperienceReviewStatus,
+    cursor?: string,
+    mfaCode?: string
+) {
+    return apiFetch<Page<AdminExperienceRevision>>("/api/v1/admin/experience-revisions", {
+        query: { limit: 20, cursor, review_status: reviewStatus },
+        headers: mfaHeader(mfaCode)
+    });
+}
+
+/** GET /api/v1/admin/experience-revisions/{revisionID} — includes full article body. */
+export function adminGetExperienceRevision(revisionId: string, mfaCode?: string) {
+    return apiFetch<{ data: AdminExperienceRevision }>(
+        `/api/v1/admin/experience-revisions/${revisionId}`,
+        { headers: mfaHeader(mfaCode) }
+    );
+}
+
+/** POST /api/v1/admin/experience-revisions/{revisionID}/review. Approval publishes it. */
+export function reviewExperienceRevision(
+    revisionId: string,
+    input: { approved: boolean; reason?: string },
+    mfaCode?: string
+) {
+    return apiFetch<{ data: unknown }>(`/api/v1/admin/experience-revisions/${revisionId}/review`, {
+        method: "POST",
+        body: { approved: input.approved, reason: input.reason ?? "" },
+        headers: mfaHeader(mfaCode)
+    });
+}
+
 // --- forum moderation -----------------------------------------------------
 
 export type ForumThreadStatus = "published" | "hidden" | "locked" | "removed" | "archived";
@@ -549,6 +621,133 @@ export function reviewApplicationServiceTicket(
     return apiFetch<{ data: ApplicationServiceTicket }>(
         `/api/v1/admin/applications/service-tickets/${encodeURIComponent(ticketId)}/review`,
         { method: "POST", body: input, headers: mfaHeader(mfaCode) }
+    );
+}
+
+// --- portfolio review -----------------------------------------------------
+
+/** GET /api/v1/admin/portfolios — defaults to pending_review, 50 per page,
+ * most recently updated first. Items and author are included. */
+export function adminListPortfolios(
+    filter: { status?: PortfolioReviewStatus; limit?: number; offset?: number } = {},
+    mfaCode?: string
+) {
+    return apiFetch<{
+        data: Portfolio[];
+        meta: { status: PortfolioReviewStatus; limit: number; offset: number; count: number };
+    }>("/api/v1/admin/portfolios", {
+        query: { status: filter.status, limit: filter.limit, offset: filter.offset },
+        headers: mfaHeader(mfaCode)
+    });
+}
+
+/** POST /api/v1/admin/portfolios/{id}/review — reason required (≤2000) when
+ * rejecting; 409 invalid_state unless still pending_review. */
+export function reviewPortfolio(
+    portfolioId: string,
+    input: { approved: boolean; reason: string },
+    mfaCode?: string
+) {
+    return apiFetch<{ data: Portfolio }>(
+        `/api/v1/admin/portfolios/${encodeURIComponent(portfolioId)}/review`,
+        { method: "POST", body: input, headers: mfaHeader(mfaCode) }
+    );
+}
+
+// --- support tickets ------------------------------------------------------
+
+export type SupportTicketStatus = "open" | "waiting_staff" | "waiting_user" | "closed" | "spam";
+
+export interface SupportTicket {
+    id: string;
+    ticket_number: string;
+    category: string;
+    subject: string;
+    status: SupportTicketStatus;
+    assigned_to?: string;
+    discord_sync_status: string;
+    created_at: string;
+    updated_at: string;
+    closed_at?: string;
+    requester?: { account_id?: string; username?: string; email?: string };
+}
+
+export interface SupportAttachment {
+    id: string;
+    ticket_id: string;
+    message_id: string;
+    original_name: string;
+    mime_type: string;
+    file_size_bytes: number;
+    sha256: string;
+    created_at: string;
+}
+
+export interface SupportMessage {
+    id: string;
+    author_type: "user" | "admin" | "system";
+    source_platform: string;
+    body: string;
+    created_at: string;
+    edited_at?: string;
+    status: string;
+    attachments?: SupportAttachment[];
+}
+
+export interface SupportTicketDetail {
+    ticket: SupportTicket;
+    messages: SupportMessage[];
+}
+
+export const SUPPORT_MESSAGE_MAX_LENGTH = 8000;
+
+const supportTicketPath = (ticketId: string) =>
+    `/api/v1/admin/support/tickets/${encodeURIComponent(ticketId)}`;
+
+/** GET /api/v1/admin/support/tickets — latest activity first, 50 per page. */
+export function adminListSupportTickets(
+    filter: { status?: SupportTicketStatus; limit?: number; offset?: number } = {},
+    mfaCode?: string
+) {
+    return apiFetch<{ data: SupportTicket[] }>("/api/v1/admin/support/tickets", {
+        query: { status: filter.status, limit: filter.limit, offset: filter.offset },
+        headers: mfaHeader(mfaCode)
+    });
+}
+
+/** GET /api/v1/admin/support/tickets/{ticketID} — ticket plus every message. */
+export function adminGetSupportTicket(ticketId: string, mfaCode?: string) {
+    return apiFetch<{ data: SupportTicketDetail }>(supportTicketPath(ticketId), {
+        headers: mfaHeader(mfaCode)
+    });
+}
+
+/** POST .../messages — JSON {body}; 201 with the new message. */
+export function adminReplySupportTicket(ticketId: string, body: string, mfaCode?: string) {
+    return apiFetch<{ data: SupportMessage }>(`${supportTicketPath(ticketId)}/messages`, {
+        method: "POST",
+        body: { body },
+        headers: mfaHeader(mfaCode)
+    });
+}
+
+/** POST .../close */
+export function adminCloseSupportTicket(ticketId: string, mfaCode?: string) {
+    return apiFetch<{ data: SupportTicket }>(`${supportTicketPath(ticketId)}/close`, {
+        method: "POST",
+        headers: mfaHeader(mfaCode)
+    });
+}
+
+/** GET .../attachments/{attachmentID}/download — a 5-minute signed URL. */
+export function adminGetSupportAttachmentDownload(
+    ticketId: string,
+    attachmentId: string,
+    mfaCode?: string
+) {
+    return apiFetch<{ data: SupportAttachment; url: string; expires_in: number }>(
+        `${supportTicketPath(ticketId)}/attachments/${encodeURIComponent(attachmentId)}/download`,
+        { headers: mfaHeader(mfaCode) }
     );
 }
 

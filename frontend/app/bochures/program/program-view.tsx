@@ -13,7 +13,6 @@ import {
     type AdmissionProgram
 } from "../../lib/api/admissions";
 import {
-    admissionProgramPreviews,
     admissionProgramToBrochure,
     programHistoryFromYears
 } from "../../lib/admissions-brochures";
@@ -23,9 +22,18 @@ import { useCurrentAccount } from "../../lib/current-account";
 import { loginHref } from "../../lib/routes";
 import { useResource } from "../../lib/use-resource";
 import ToggleChip from "../../components/toggle-chip";
+import type { ExternalLinkPreview } from "../../lib/link-previews";
 import { contactMailtoHref } from "../../lib/mailto";
 
-export default function BrochureProgramView({ program }: { program: AdmissionProgram }) {
+export default function BrochureProgramView({
+    program,
+    displayLatestAcademicYear,
+    externalLinkPreviews
+}: {
+    program: AdmissionProgram;
+    displayLatestAcademicYear: number;
+    externalLinkPreviews: ExternalLinkPreview[];
+}) {
     const [history, setHistory] = useState<BrochureHistory[]>([]);
     const [brochureExists, setBrochureExists] = useState(false);
 
@@ -53,7 +61,6 @@ export default function BrochureProgramView({ program }: { program: AdmissionPro
     }, [program.academic_year, program.program_code, program.school_code]);
 
     const brochure = { ...admissionProgramToBrochure(program), history };
-    const externalLinkPreviews = admissionProgramPreviews(program);
     const downloadUrl = brochureExists
         ? getPublishedBrochureDownloadURL(program.academic_year, program.school_code)
         : undefined;
@@ -97,12 +104,12 @@ export default function BrochureProgramView({ program }: { program: AdmissionPro
                     downloadUrl={downloadUrl}
                     previewUrl={previewUrl}
                     schoolCode={program.school_code}
-                    currentAcademicYear={program.academic_year}
+                    currentAcademicYear={displayLatestAcademicYear}
                     actions={<InterestedButton identifier={program.program_identifier} />}
                 />
 
                 <aside className="mt-10 w-fit max-w-full rounded-[var(--radius-small)] bg-accent-green/45 px-4 py-2 font-sans text-sm leading-relaxed text-ink/75 sm:mt-12 sm:text-base">
-                    有想要查找的資訊沒有公布在 S.T.A 嗎？或者手邊有資料想提供？歡迎來信到
+                    如果以上資訊有誤，請來信回報：
                     <a
                         href={contactMailtoHref("brochure", {
                             academicYear: program.academic_year,

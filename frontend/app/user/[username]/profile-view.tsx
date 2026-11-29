@@ -17,9 +17,10 @@ import {
     displayNameOf,
     getPublicProfile,
     getPublicProfileDetails,
-    identityStatusLabels,
+    identityTypeLabels,
     profileAvatarSrc,
     resolveUser,
+    schoolIdentityVerificationLabels,
     type Profile,
     type PublicProfileDetails
 } from "../../lib/api/profile";
@@ -38,7 +39,7 @@ type ProfilePage = {
 const isStatus = (cause: unknown, status: number) =>
     cause instanceof ApiError && cause.status === status;
 
-/** `segment` is the URL's /user/{segment}: a username or a custom slug. */
+/** `segment` is the configured custom slug in /user/{segment}. */
 export default function ProfileView({ username: segment }: { username: string }) {
     const load = useCallback(
         async (signal: AbortSignal): Promise<ProfilePage> => {
@@ -102,10 +103,8 @@ export default function ProfileView({ username: segment }: { username: string })
 
 function ProfileContent({ profile, details, articles, portfolio }: ProfilePage) {
     const name = displayNameOf(profile);
-    const identity =
-        profile.identity_status === "temporary"
-            ? null
-            : identityStatusLabels[profile.identity_status];
+    const verificationStatus = profile.school_identity_verified ? "verified" : "unverified";
+    const identityType = profile.identity_type;
     const affiliation = [details.school_name, details.department].filter(Boolean).join("・");
     const links = profile.links.filter((link) => /^https?:\/\//i.test(link.url));
 
@@ -124,12 +123,18 @@ function ProfileContent({ profile, details, articles, portfolio }: ProfilePage) 
                     </h1>
                     <p className="font-sans text-base text-copy-muted">@{profile.username}</p>
                     <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 font-sans text-sm text-ink sm:justify-start">
-                        {identity && (
-                            <StatusBadge tone="success" className="gap-1.5">
+                        <StatusBadge
+                            tone={verificationStatus === "verified" ? "success" : "pending"}
+                            className="gap-1.5"
+                        >
+                            {verificationStatus === "verified" ? (
                                 <BadgeCheck aria-hidden className="size-4" />
-                                {identity}
-                            </StatusBadge>
-                        )}
+                            ) : null}
+                            {schoolIdentityVerificationLabels[verificationStatus]}
+                        </StatusBadge>
+                        {identityType ? (
+                            <StatusBadge>{identityTypeLabels[identityType]}</StatusBadge>
+                        ) : null}
                         {affiliation && (
                             <span className="inline-flex items-center gap-1.5 text-copy-muted">
                                 <GraduationCap aria-hidden className="size-4" />

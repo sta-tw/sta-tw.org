@@ -29,6 +29,9 @@ export interface Portfolio {
     items: PortfolioItem[];
     author_username: string;
     author_name: string;
+    /** The author's custom profile slug; public profiles are only reachable
+     * through it, so no slug means no profile link. */
+    author_profile_slug?: string;
     like_count: number;
     /** Whether the caller liked / saved it (false when signed out). */
     liked: boolean;

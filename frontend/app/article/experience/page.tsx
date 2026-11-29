@@ -1,24 +1,33 @@
-import type { Metadata } from "next";
-import { Suspense } from "react";
-import ExperienceView from "./experience-view";
+import { notFound, permanentRedirect } from "next/navigation";
+import {
+    getPublishedExperienceByShortID,
+    getPublishedExperienceForPage
+} from "../../lib/content-server";
+import {
+    experienceShortIDFromSlug,
+    experienceShortIDFromUUID,
+    experienceUUIDFromLegacySlug
+} from "../../lib/experience-slug";
 
-export const metadata: Metadata = {
-    title: "心得文章 | S.T.A 特殊選才資源網",
-    description: "閱讀特殊選才申請經驗與準備心得。"
+type LegacyExperiencePageProps = {
+    searchParams: Promise<{ id?: string | string[] }>;
 };
 
-function LoadingState() {
-    return (
-        <main className="article-dots flex flex-1 items-center justify-center bg-surface px-5 py-20">
-            <p className="font-sans text-base text-copy-muted">正在載入心得文章…</p>
-        </main>
-    );
-}
+/** Permanently forward old ?id= links to the short UUID article path. */
+export default async function LegacyExperienceArticlePage({
+    searchParams
+}: LegacyExperiencePageProps) {
+    const { id: rawID } = await searchParams;
+    const value = typeof rawID === "string" ? rawID.trim() : "";
+    const legacyID = experienceUUIDFromLegacySlug(value);
+    const shortID = experienceShortIDFromSlug(value);
 
-export default function ExperienceArticlePage() {
-    return (
-        <Suspense fallback={<LoadingState />}>
-            <ExperienceView />
-        </Suspense>
-    );
+    if (!legacyID && !shortID) notFound();
+
+    const experience = legacyID
+        ? await getPublishedExperienceForPage(legacyID)
+        : await getPublishedExperienceByShortID(shortID!);
+    if (!experience) notFound();
+
+    permanentRedirect(`/article/experience/${experienceShortIDFromUUID(experience.id)}/`);
 }

@@ -52,10 +52,15 @@ export function LoginFormFromParams() {
 
 export default function LoginForm({
     next = "/",
-    oauthError = null
+    oauthError = null,
+    onSuccess,
+    showOAuth = true
 }: {
     next?: string;
     oauthError?: string | null;
+    /** Replaces the redirect to `next` (e.g. /oauth signs in in place). */
+    onSuccess?: () => void;
+    showOAuth?: boolean;
 }) {
     const router = useRouter();
     const [notice, setNotice] = useState("");
@@ -81,7 +86,7 @@ export default function LoginForm({
                 </p>
             )}
 
-            {!isPreviewBuild && (
+            {showOAuth && !isPreviewBuild && (
                 <>
                     <div className="flex flex-col gap-3">
                         {oauthProviders.map(({ id, label }) => {
@@ -130,6 +135,10 @@ export default function LoginForm({
                     login({ username, password, turnstile_token: turnstileToken })
                         .then(() => {
                             notifyAuthChanged();
+                            if (onSuccess) {
+                                onSuccess();
+                                return;
+                            }
                             router.push(next);
                             router.refresh();
                         })

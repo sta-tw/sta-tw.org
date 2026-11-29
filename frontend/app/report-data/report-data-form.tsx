@@ -18,13 +18,13 @@ import {
     type PublicContributor
 } from "../lib/api/contributions";
 import { ApiError } from "../lib/api/types";
+import { getDisplayLatestAcademicYear } from "../lib/api/admissions";
 import { currentRocYear, formatBytes, rocYearOptions } from "../lib/format";
 
 const maxFileBytes = 10 * 1024 * 1024;
 const maxUploadFiles = 5;
 const maxContributionRows = 100;
-const latestAcademicYear = Math.max(116, currentRocYear());
-const academicYearOptions = rocYearOptions({ from: 104, to: latestAcademicYear, order: "asc" });
+const fallbackLatestAcademicYear = currentRocYear();
 
 type ProgramCountRow = {
     id: number;
@@ -55,7 +55,9 @@ function contributionErrorMessage(cause: unknown): string {
     if (cause instanceof ApiError) {
         switch (cause.code) {
             case "invalid_contribution":
-                return "資料格式不完整，請檢查學年度、聯絡信箱和必填欄位。人數資料請擇一手動填寫或上傳。";
+                return "資料格式不完整，請檢查學年度、聯絡信箱和必填欄位。人數資料請擇一手動填寫或上傳資料檔。";
+            case "evidence_required":
+                return "人數回報必須附上佐證資料，請選擇檔案後再送出。";
             case "invalid_file":
                 return "檔案格式不支援，或超過 5 個／單檔 10 MB 的限制。";
             case "malware_detected":
@@ -79,8 +81,11 @@ function contributionErrorMessage(cause: unknown): string {
 }
 
 export default function ReportDataForm() {
+    const [latestAcademicYear, setLatestAcademicYear] = useState(fallbackLatestAcademicYear);
+    const academicYearTouched = useRef(false);
+    const academicYearOptions = rocYearOptions({ from: 104, to: latestAcademicYear, order: "asc" });
     const [category, setCategory] = useState<ContributionCategory>("applicants");
-    const [yearChoice, setYearChoice] = useState(String(latestAcademicYear));
+    const [yearChoice, setYearChoice] = useState(String(fallbackLatestAcademicYear));
     const [brochureFile, setBrochureFile] = useState<File | null>(null);
     const [nickname, setNickname] = useState("");
     const [publishNickname, setPublishNickname] = useState(false);
@@ -94,6 +99,7 @@ export default function ReportDataForm() {
         { id: 1, programName: "", peopleCount: "" }
     ]);
     const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
+    const [evidenceFiles, setEvidenceFiles] = useState<File[]>([]);
     const [contributors, setContributors] = useState<PublicContributor[]>([]);
     const [turnstileToken, setTurnstileToken] = useState("");
     const [resetSignal, setResetSignal] = useState(0);
@@ -101,6 +107,16 @@ export default function ReportDataForm() {
 
     useEffect(() => {
         const controller = new AbortController();
+        getDisplayLatestAcademicYear({ signal: controller.signal })
+            .then((year) => {
+                if (controller.signal.aborted) return;
+                const latest = year >= 104 ? year : fallbackLatestAcademicYear;
+                setLatestAcademicYear(latest);
+                if (!academicYearTouched.current) setYearChoice(String(latest));
+            })
+            .catch(() => {
+                // Keep the form usable with the current ROC year if the setting is unavailable.
+            });
         listPublicContributors(controller.signal)
             .then((response) => setContributors(response.data))
             .catch(() => {
@@ -131,21 +147,31 @@ export default function ReportDataForm() {
             return;
         }
 
-        if (category !== "historical_brochure" && dataInputMode === "upload") {
-            if (uploadedFiles.length === 0) {
-                setNotice("請選擇要上傳的資料檔。");
+        const dataFiles =
+            category !== "historical_brochure" && dataInputMode === "upload" ? uploadedFiles : [];
+
+        if (category !== "historical_brochure") {
+            if (evidenceFiles.length === 0) {
+                setNotice("請上傳佐證資料，讓管理員能確認回報內容。");
                 return;
             }
-            if (uploadedFiles.length > maxUploadFiles) {
-                setNotice(`最多可上傳 ${maxUploadFiles} 個檔案。`);
+            if (dataFiles.length + evidenceFiles.length > maxUploadFiles) {
+                setNotice(`資料檔與佐證檔合計最多可上傳 ${maxUploadFiles} 個檔案。`);
                 return;
             }
-            if (uploadedFiles.some((file) => file.size > maxFileBytes)) {
+            if ([...dataFiles, ...evidenceFiles].some((file) => file.size > maxFileBytes)) {
                 setNotice("每個檔案大小不能超過 10 MB，請移除超過上限的檔案。");
                 return;
             }
-            for (const file of uploadedFiles) formData.append("file", file, file.name);
-        } else if (category !== "historical_brochure") {
+            if (dataInputMode === "upload" && dataFiles.length === 0) {
+                setNotice("請選擇要上傳的資料檔。");
+                return;
+            }
+            for (const file of dataFiles) formData.append("file", file, file.name);
+            for (const file of evidenceFiles) formData.append("evidence_file", file, file.name);
+        }
+
+        if (category !== "historical_brochure" && dataInputMode === "manual") {
             const invalidRow = programRows.findIndex((row) => {
                 const countText = row.peopleCount.trim();
                 const people = Number(countText);
@@ -275,7 +301,10 @@ export default function ReportDataForm() {
                                 <Select
                                     name="academic_year"
                                     value={yearChoice}
-                                    onChange={(event) => setYearChoice(event.target.value)}
+                                    onChange={(event) => {
+                                        academicYearTouched.current = true;
+                                        setYearChoice(event.target.value);
+                                    }}
                                     options={academicYearOptions}
                                 />
                             </Field>
@@ -315,6 +344,7 @@ export default function ReportDataForm() {
                                                     setCategory(option.value);
                                                     setBrochureFile(null);
                                                     setUploadedFiles([]);
+                                                    setEvidenceFiles([]);
                                                 }}
                                                 className="mt-1 size-4 shrink-0 accent-ink"
                                             />
@@ -477,8 +507,20 @@ export default function ReportDataForm() {
                                         <MultiFileInput
                                             files={uploadedFiles}
                                             onFilesChange={setUploadedFiles}
+                                            inputLabel="選擇資料檔"
                                         />
                                     )}
+                                </FieldGroup>
+                                <FieldGroup label="佐證資料" required className="mt-6 block">
+                                    <p className="font-sans text-sm leading-6 text-copy-muted">
+                                        請提供能支持人數回報的檔案，例如學校公告、榜單或官方統計資料。資料檔與佐證檔合計最多
+                                        5 個，每個檔案上限 10 MB。
+                                    </p>
+                                    <MultiFileInput
+                                        files={evidenceFiles}
+                                        onFilesChange={setEvidenceFiles}
+                                        inputLabel="選擇佐證檔案"
+                                    />
                                 </FieldGroup>
                             </section>
                         ) : (
@@ -611,17 +653,19 @@ export default function ReportDataForm() {
 
 function MultiFileInput({
     files,
-    onFilesChange
+    onFilesChange,
+    inputLabel
 }: {
     files: File[];
     onFilesChange: (files: File[]) => void;
+    inputLabel: string;
 }) {
     return (
         <div className="mt-3">
             <FileUpload
                 multiple
                 accept=".pdf,.csv,.tsv,.txt,.json,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp"
-                label={files.length > 0 ? `已選擇 ${files.length} 個檔案` : "選擇資料檔"}
+                label={files.length > 0 ? `已選擇 ${files.length} 個檔案` : inputLabel}
                 onFilesSelected={onFilesChange}
             />
             {files.length > 0 ? (

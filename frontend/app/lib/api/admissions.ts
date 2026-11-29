@@ -1,4 +1,5 @@
 import { API_BASE_URL, apiFetch, apiUpload } from "./client";
+import { parseDisplayLatestAcademicYear } from "../admissions-year";
 
 export interface AdmissionExamItem {
     name: string;
@@ -34,6 +35,7 @@ export interface AdmissionProgram {
     program_code: string;
     admission_program_name: string;
     admission_quota: number;
+    admission_quota_display?: string;
     willingness_values: number[];
     exam_items: AdmissionExamItem[];
     timeline_events: AdmissionTimelineEvent[];
@@ -78,6 +80,43 @@ export interface AdmissionProgram {
      * which is the admissions/簡章 info page specifically. */
     school_official_url: string;
     department_official_url: string;
+    collego_url: string;
+}
+
+export interface AdminProgramLinkReview {
+    academic_year: number;
+    program_identifier: string;
+    school_code: string;
+    school_name: string;
+    program_code: string;
+    program_name: string;
+    current_school_url: string;
+    current_department_url: string;
+    current_collego_url: string;
+    candidate_school_url: string;
+    candidate_school_source_url: string;
+    candidate_department_url: string;
+    candidate_department_source_url: string;
+    candidate_collego_url: string;
+    candidate_collego_source_url: string;
+    collego_match_status:
+        | ""
+        | "exact_normalized_name"
+        | "needs_manual_review"
+        | "ambiguous_candidates"
+        | "unmatched";
+    status: "" | "draft" | "published" | "rejected";
+    unpublished: boolean;
+    updated_at: string;
+}
+
+export interface AdminProgramLinkCandidateInput {
+    school_url: string;
+    school_source_url: string;
+    department_url: string;
+    department_source_url: string;
+    collego_url: string;
+    collego_source_url: string;
 }
 
 export interface AdmissionSchool {
@@ -127,6 +166,12 @@ export interface AdmissionListResponse<T> {
     };
 }
 
+export function getDisplayLatestAcademicYear(options?: { signal?: AbortSignal }): Promise<number> {
+    return apiFetch<unknown>("/api/v1/admissions/display-latest-year", {
+        signal: options?.signal
+    }).then(parseDisplayLatestAcademicYear);
+}
+
 export interface BrochureDownloadResponse {
     data: BrochureDocument;
     url: string;
@@ -154,6 +199,7 @@ export interface AdmissionProgramInput {
     program_code: string;
     admission_program_name: string;
     admission_quota: number;
+    admission_quota_display?: string;
     exam_items: AdmissionExamItem[];
     timeline_events: AdmissionTimelineEvent[];
     brochure_is_tentative: boolean;
@@ -488,6 +534,76 @@ export function listAdminAdmissionPrograms(
             headers: adminHeaders(mfaCode),
             signal: filter.signal
         }
+    );
+}
+
+export function listAdminProgramLinkReviews(
+    filter: {
+        status?: AdminProgramLinkReview["status"] | "unpublished" | "all";
+        q?: string;
+        limit?: number;
+        offset?: number;
+    },
+    mfaCode?: string
+) {
+    return apiFetch<AdmissionListResponse<AdminProgramLinkReview>>(
+        "/api/v1/admin/admissions/program-links",
+        {
+            query: {
+                status: filter.status ?? "all",
+                q: filter.q,
+                limit: filter.limit,
+                offset: filter.offset
+            },
+            headers: adminHeaders(mfaCode)
+        }
+    );
+}
+
+export function saveAdminProgramLinkDraft(
+    schoolCode: string,
+    programCode: string,
+    candidate: AdminProgramLinkCandidateInput,
+    mfaCode?: string
+) {
+    return apiFetch<{ data: AdminProgramLinkReview }>(
+        `/api/v1/admin/admissions/program-links/${encodeURIComponent(schoolCode)}/${encodeURIComponent(programCode)}`,
+        { method: "PUT", body: candidate, headers: adminHeaders(mfaCode) }
+    );
+}
+
+export function publishAdminProgramLinkDraft(
+    schoolCode: string,
+    programCode: string,
+    reason: string,
+    mfaCode?: string
+) {
+    return apiFetch<{ data: { status: "published" } }>(
+        `/api/v1/admin/admissions/program-links/${encodeURIComponent(schoolCode)}/${encodeURIComponent(programCode)}/publish`,
+        { method: "POST", body: { reason }, headers: adminHeaders(mfaCode) }
+    );
+}
+
+export function unpublishAdminProgramLinks(
+    schoolCode: string,
+    programCode: string,
+    mfaCode?: string
+) {
+    return apiFetch<{ data: { status: "unpublished" } }>(
+        `/api/v1/admin/admissions/program-links/${encodeURIComponent(schoolCode)}/${encodeURIComponent(programCode)}/unpublish`,
+        { method: "POST", headers: adminHeaders(mfaCode) }
+    );
+}
+
+export function rejectAdminProgramLinkDraft(
+    schoolCode: string,
+    programCode: string,
+    reason: string,
+    mfaCode?: string
+) {
+    return apiFetch<{ data: { status: "rejected" } }>(
+        `/api/v1/admin/admissions/program-links/${encodeURIComponent(schoolCode)}/${encodeURIComponent(programCode)}/reject`,
+        { method: "POST", body: { reason }, headers: adminHeaders(mfaCode) }
     );
 }
 

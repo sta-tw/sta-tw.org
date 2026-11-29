@@ -66,7 +66,6 @@ import {
     type BrochureDocument,
     type BrochureEvent,
     type BrochureUpload,
-    type BrochureUploadCandidate,
     type ProgramAuditEvent,
     type ProgramReviewStatus
 } from "../../lib/api/admissions";
@@ -74,6 +73,8 @@ import { ApiError } from "../../lib/api/types";
 import { useAdmin } from "../admin-context";
 import { badgePillClass, badgeToneClasses, describeError, inputClass, Th } from "../admin-ui";
 import DisplayLatestYearControl from "./display-latest-year-control";
+import HistoricalEditor, { type HistoricalYearEdit } from "./historical-editor";
+import { candidateToProgramInput, emptyProgramInput, programToInput } from "./program-input";
 
 const textareaClass =
     "min-h-28 w-full resize-y rounded-[var(--radius-small)] border border-ink/15 bg-surface px-3 py-2 font-mono text-xs leading-5 text-ink outline-none focus:border-ink/40";
@@ -872,13 +873,18 @@ function BrochurePromptManager({ mfaCode }: { mfaCode: string }) {
         <section className={`${panelClass} p-4 sm:p-6`}>
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-ink/10 pb-5">
                 <div className="max-w-3xl">
-                    <p className="font-sans text-xs font-bold tracking-[0.16em] text-copy-muted">簡章匯入設定</p>
+                    <p className="font-sans text-xs font-bold tracking-[0.16em] text-copy-muted">
+                        簡章匯入設定
+                    </p>
                     <h2 className="mt-1 font-serif text-2xl text-ink">簡章判讀提示詞</h2>
                     <p className="mt-2 font-sans text-sm leading-6 text-copy-muted">
-                        依 PDF 第一頁辨識出的學校套用專屬提示詞，擷取科系、考試項目、費用與招生時程。校名由系統比對；判讀結果仍需人工確認。
+                        依 PDF
+                        第一頁辨識出的學校套用專屬提示詞，擷取科系、考試項目、費用與招生時程。校名由系統比對；判讀結果仍需人工確認。
                     </p>
                 </div>
-                <span className={`${badgePillClass} bg-ink/5 text-copy-muted`}>學校 {items.length} 間</span>
+                <span className={`${badgePillClass} bg-ink/5 text-copy-muted`}>
+                    學校 {items.length} 間
+                </span>
             </div>
 
             <div className="mt-5 grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
@@ -886,10 +892,15 @@ function BrochurePromptManager({ mfaCode }: { mfaCode: string }) {
                     <div className="border-b border-ink/10 p-4">
                         <div className="flex items-center justify-between gap-3">
                             <h3 className="font-serif text-lg text-ink">選擇學校</h3>
-                            <span className="font-sans text-xs text-copy-muted">{filteredItems.length} 間</span>
+                            <span className="font-sans text-xs text-copy-muted">
+                                {filteredItems.length} 間
+                            </span>
                         </div>
                         <label className="relative mt-3 block">
-                            <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-copy-muted" />
+                            <Search
+                                aria-hidden
+                                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-copy-muted"
+                            />
                             <input
                                 type="search"
                                 className={`${inputClass} w-full pl-9`}
@@ -902,7 +913,9 @@ function BrochurePromptManager({ mfaCode }: { mfaCode: string }) {
                     </div>
                     <div className="max-h-[34rem] overflow-y-auto p-2" aria-label="學校清單">
                         {loading ? (
-                            <p className="px-3 py-6 text-center font-sans text-sm text-copy-muted">載入學校清單…</p>
+                            <p className="px-3 py-6 text-center font-sans text-sm text-copy-muted">
+                                載入學校清單…
+                            </p>
                         ) : filteredItems.length > 0 ? (
                             <div className="space-y-1">
                                 {filteredItems.map((item) => {
@@ -919,23 +932,34 @@ function BrochurePromptManager({ mfaCode }: { mfaCode: string }) {
                                             }}
                                             className={twMerge(
                                                 "flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left transition-colors",
-                                                active ? "bg-ink text-white shadow-sm" : "text-ink hover:bg-surface"
+                                                active
+                                                    ? "bg-ink text-white shadow-sm"
+                                                    : "text-ink hover:bg-surface"
                                             )}
                                         >
                                             <span className="min-w-0">
-                                                <span className="block truncate font-sans text-sm font-semibold">{item.school_name}</span>
-                                                <span className={twMerge("mt-0.5 block font-sans text-xs", active ? "text-white/65" : "text-copy-muted")}>
+                                                <span className="block truncate font-sans text-sm font-semibold">
+                                                    {item.school_name}
+                                                </span>
+                                                <span
+                                                    className={twMerge(
+                                                        "mt-0.5 block font-sans text-xs",
+                                                        active ? "text-white/65" : "text-copy-muted"
+                                                    )}
+                                                >
                                                     {item.school_code}
                                                 </span>
                                             </span>
-                                            <span className={twMerge(
-                                                "shrink-0 rounded-full px-2 py-1 font-sans text-[10px] font-bold",
-                                                active
-                                                    ? "bg-white/15 text-white"
-                                                    : item.is_custom
-                                                      ? "bg-accent-green-strong/20 text-ink"
-                                                      : "bg-ink/5 text-copy-muted"
-                                            )}>
+                                            <span
+                                                className={twMerge(
+                                                    "shrink-0 rounded-full px-2 py-1 font-sans text-[10px] font-bold",
+                                                    active
+                                                        ? "bg-white/15 text-white"
+                                                        : item.is_custom
+                                                          ? "bg-accent-green-strong/20 text-ink"
+                                                          : "bg-ink/5 text-copy-muted"
+                                                )}
+                                            >
                                                 {item.is_custom ? "專屬" : "共用"}
                                             </span>
                                         </button>
@@ -955,17 +979,32 @@ function BrochurePromptManager({ mfaCode }: { mfaCode: string }) {
                         <>
                             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-ink/10 pb-4">
                                 <div>
-                                    <p className="font-sans text-xs font-bold tracking-wide text-copy-muted">目前編輯</p>
-                                    <h3 className="mt-1 font-serif text-xl text-ink">{selected.school_name}</h3>
-                                    <p className="mt-1 font-sans text-xs text-copy-muted">學校編號 {selected.school_code}</p>
+                                    <p className="font-sans text-xs font-bold tracking-wide text-copy-muted">
+                                        目前編輯
+                                    </p>
+                                    <h3 className="mt-1 font-serif text-xl text-ink">
+                                        {selected.school_name}
+                                    </h3>
+                                    <p className="mt-1 font-sans text-xs text-copy-muted">
+                                        學校編號 {selected.school_code}
+                                    </p>
                                 </div>
-                                <span className={selected.is_custom ? statusBadgeClasses("approved") : statusBadgeClasses("draft")}>
+                                <span
+                                    className={
+                                        selected.is_custom
+                                            ? statusBadgeClasses("approved")
+                                            : statusBadgeClasses("draft")
+                                    }
+                                >
                                     {selected.is_custom ? "使用專屬提示詞" : "使用共用提示詞"}
                                 </span>
                             </div>
 
                             <div className="pt-4">
-                                <label className="font-sans text-sm font-bold text-ink" htmlFor="brochure-prompt">
+                                <label
+                                    className="font-sans text-sm font-bold text-ink"
+                                    htmlFor="brochure-prompt"
+                                >
                                     版型補充提示詞
                                 </label>
                                 <p className="mt-1 font-sans text-xs leading-5 text-copy-muted">
@@ -987,9 +1026,11 @@ function BrochurePromptManager({ mfaCode }: { mfaCode: string }) {
                                     }}
                                 />
                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                                    <p className="font-sans text-xs tabular-nums text-copy-muted">
+                                    <p className="font-sans text-xs text-copy-muted tabular-nums">
                                         {prompt.length.toLocaleString()} / 20,000 字元
-                                        {dirty ? <span className="ml-2 text-amber-700">尚未儲存</span> : null}
+                                        {dirty ? (
+                                            <span className="ml-2 text-amber-700">尚未儲存</span>
+                                        ) : null}
                                     </p>
                                     <Button
                                         type="button"
@@ -997,13 +1038,31 @@ function BrochurePromptManager({ mfaCode }: { mfaCode: string }) {
                                         disabled={loading || saving || !dirty}
                                         className="h-10 px-4 text-sm"
                                     >
-                                        {saving ? "儲存中…" : selected.is_custom && !prompt.trim() ? "改回共用提示詞" : "儲存提示詞"}
+                                        {saving
+                                            ? "儲存中…"
+                                            : selected.is_custom && !prompt.trim()
+                                              ? "改回共用提示詞"
+                                              : "儲存提示詞"}
                                     </Button>
                                 </div>
                             </div>
 
-                            {error ? <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 font-sans text-sm text-red-700">{error}</p> : null}
-                            {notice ? <p role="status" className="mt-3 rounded-lg bg-green-50 px-3 py-2 font-sans text-sm text-green-800">{notice}</p> : null}
+                            {error ? (
+                                <p
+                                    role="alert"
+                                    className="mt-3 rounded-lg bg-red-50 px-3 py-2 font-sans text-sm text-red-700"
+                                >
+                                    {error}
+                                </p>
+                            ) : null}
+                            {notice ? (
+                                <p
+                                    role="status"
+                                    className="mt-3 rounded-lg bg-green-50 px-3 py-2 font-sans text-sm text-green-800"
+                                >
+                                    {notice}
+                                </p>
+                            ) : null}
                         </>
                     ) : (
                         <div className="flex min-h-[25rem] flex-col items-center justify-center text-center">
@@ -1011,9 +1070,20 @@ function BrochurePromptManager({ mfaCode }: { mfaCode: string }) {
                                 <Search aria-hidden className="h-5 w-5" />
                             </div>
                             <p className="mt-4 font-serif text-lg text-ink">選擇一所學校開始編輯</p>
-                            <p className="mt-1 font-sans text-sm text-copy-muted">可用左側搜尋校名或學校編號。</p>
-                            {loading ? <Loader2 aria-label="載入中" className="mt-4 h-5 w-5 animate-spin text-copy-muted" /> : null}
-                            {error ? <p role="alert" className="mt-4 font-sans text-sm text-red-600">{error}</p> : null}
+                            <p className="mt-1 font-sans text-sm text-copy-muted">
+                                可用左側搜尋校名或學校編號。
+                            </p>
+                            {loading ? (
+                                <Loader2
+                                    aria-label="載入中"
+                                    className="mt-4 h-5 w-5 animate-spin text-copy-muted"
+                                />
+                            ) : null}
+                            {error ? (
+                                <p role="alert" className="mt-4 font-sans text-sm text-red-600">
+                                    {error}
+                                </p>
+                            ) : null}
                         </div>
                     )}
                 </div>
@@ -2909,20 +2979,8 @@ function ProgramYearHistorySection({
     const [notesInput, setNotesInput] = useState("");
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [rowEdits, setRowEdits] = useState<
-        Record<
-            string,
-            {
-                admission_quota: string;
-                applicant_count: string;
-                admitted_count: string;
-                waitlisted_count: string;
-                promoted_count: string;
-                notes: string;
-            }
-        >
-    >({});
-    const [savingRow, setSavingRow] = useState<string | null>(null);
+    const [rowEdits, setRowEdits] = useState<Record<string, HistoricalYearEdit>>({});
+    const [savingRows, setSavingRows] = useState<Set<string>>(() => new Set());
     const [rowError, setRowError] = useState<string | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<AdminAdmissionProgram | null>(null);
     const [deleteReason, setDeleteReason] = useState("");
@@ -2942,7 +3000,9 @@ function ProgramYearHistorySection({
                         sorted.map((entry) => [
                             entry.program_identifier,
                             {
-                                admission_quota: String(entry.admission_quota),
+                                admission_quota:
+                                    entry.admission_quota_display?.trim() ||
+                                    String(entry.admission_quota),
                                 applicant_count: historyStatFormValue(entry.applicant_count),
                                 admitted_count: historyStatFormValue(entry.admitted_count),
                                 waitlisted_count: historyStatFormValue(entry.waitlisted_count),
@@ -2963,20 +3023,15 @@ function ProgramYearHistorySection({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [program.school_code, program.program_code, mfaCode]);
 
-    async function saveRow(entry: AdminAdmissionProgram) {
-        const edit = rowEdits[entry.program_identifier];
-        if (!edit) return;
-        const quota = Number(edit.admission_quota);
-        if (!Number.isInteger(quota) || quota < 0) {
-            setRowError(`${entry.academic_year} 學年度：招生人數必須是不小於 0 的整數。`);
-            return;
-        }
-        setSavingRow(entry.program_identifier);
+    async function saveRow(entry: AdminAdmissionProgram, edit: HistoricalYearEdit) {
+        const identifier = entry.program_identifier;
+        setSavingRows((current) => new Set(current).add(identifier));
         setRowError(null);
         try {
             const item: AdmissionProgramInput = {
                 ...programToInput(entry),
-                admission_quota: quota,
+                admission_quota: entry.admission_quota,
+                admission_quota_display: edit.admission_quota,
                 applicant_count: edit.applicant_count.trim() || "待統計",
                 admitted_count: edit.admitted_count.trim() || "待統計",
                 waitlisted_count: edit.waitlisted_count.trim() || "待統計",
@@ -2989,20 +3044,31 @@ function ProgramYearHistorySection({
                 item,
                 mfaCode || undefined
             );
-            const updated = response.data;
+            let updated = response.data;
             if (updated.review_status !== "published") {
-                await reviewAdminAdmissionProgram(
+                const reviewed = await reviewAdminAdmissionProgram(
                     updated.program_identifier,
                     true,
                     "年度招生資料已確認，直接上架",
                     mfaCode || undefined
                 );
+                updated = reviewed.data;
             }
-            await reload();
+            setYears(
+                (current) =>
+                    current?.map((year) =>
+                        year.program_identifier === identifier ? updated : year
+                    ) ?? null
+            );
         } catch (cause) {
             setRowError(describeError(cause));
+            throw cause;
         } finally {
-            setSavingRow(null);
+            setSavingRows((current) => {
+                const next = new Set(current);
+                next.delete(identifier);
+                return next;
+            });
         }
     }
 
@@ -3041,17 +3107,13 @@ function ProgramYearHistorySection({
             setError(`${year} 學年度已經有資料了，請直接在下方列表修改。`);
             return;
         }
-        const quota = admissionQuota.trim() ? Number(admissionQuota) : program.admission_quota;
-        if (!Number.isInteger(quota) || quota < 0) {
-            setError("招生人數必須是不小於 0 的整數。");
-            return;
-        }
         setPending(true);
         try {
             const item: AdmissionProgramInput = {
                 ...programToInput(program),
                 academic_year: year,
-                admission_quota: quota,
+                admission_quota: program.admission_quota,
+                admission_quota_display: admissionQuota,
                 applicant_count: applicantCount.trim() || "待統計",
                 admitted_count: admittedCount.trim() || "待統計",
                 waitlisted_count: waitlistedCount.trim() || "待統計",
@@ -3089,308 +3151,43 @@ function ProgramYearHistorySection({
     }
 
     return (
-        <div className="border-t border-ink/10 pt-5">
-            <div className="flex items-center justify-between gap-3">
-                <h4 className="font-sans text-sm font-bold text-ink">各年度招生資料</h4>
-                <button
-                    type="button"
-                    onClick={() => setAdding((value) => !value)}
-                    className="font-sans text-xs font-bold text-ink underline underline-offset-2"
-                >
-                    {adding ? "取消新增" : "+ 新增學年度"}
-                </button>
-            </div>
-            <p className="mt-1 font-sans text-xs leading-5 text-copy-muted">
-                依「學校代碼＋科系代碼」歸類，同一個科系每學年度各一筆。後台可先建立及維護各年度資料；前台只會把已上架且早於目前最新學年度的資料列入歷屆，切換到下一年度後，前一年度才會顯示。統計欄位缺值時預填「待統計」，已有數字會保留。
-            </p>
-
-            {adding ? (
-                <div className="mt-3 rounded-[var(--radius-small)] bg-ink/[0.03] p-3">
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
-                        <Field label="學年度">
-                            <input
-                                className={`${inputClass} w-full`}
-                                value={newYear}
-                                onChange={(event) => setNewYear(event.target.value)}
-                                placeholder="114"
-                            />
-                        </Field>
-                        <Field label="招生人數">
-                            <input
-                                className={`${inputClass} w-full`}
-                                value={admissionQuota}
-                                onChange={(event) => setAdmissionQuota(event.target.value)}
-                                placeholder={String(program.admission_quota)}
-                            />
-                        </Field>
-                        <Field label="報名人數">
-                            <input
-                                className={`${inputClass} w-full`}
-                                value={applicantCount}
-                                onChange={(event) => setApplicantCount(event.target.value)}
-                            />
-                        </Field>
-                        <Field label="正取人數">
-                            <input
-                                className={`${inputClass} w-full`}
-                                value={admittedCount}
-                                onChange={(event) => setAdmittedCount(event.target.value)}
-                            />
-                        </Field>
-                        <Field label="備取人數">
-                            <input
-                                className={`${inputClass} w-full`}
-                                value={waitlistedCount}
-                                onChange={(event) => setWaitlistedCount(event.target.value)}
-                            />
-                        </Field>
-                        <Field label="最終遞補人數">
-                            <input
-                                className={`${inputClass} w-full`}
-                                value={promotedCount}
-                                onChange={(event) => setPromotedCount(event.target.value)}
-                            />
-                        </Field>
-                        <Field label="備註">
-                            <input
-                                className={`${inputClass} w-full`}
-                                value={notesInput}
-                                onChange={(event) => setNotesInput(event.target.value)}
-                            />
-                        </Field>
-                    </div>
-                    <Button
-                        type="button"
-                        onClick={() => void submitNewYear()}
-                        disabled={pending}
-                        className="mt-3 h-10 gap-2 px-4 text-sm"
-                    >
-                        {pending ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : null}
-                        {pending ? "建立中…" : "建立"}
-                    </Button>
-                </div>
-            ) : null}
-            {error ? <p className="mt-2 font-sans text-sm text-red-600">{error}</p> : null}
-
-            {years === null ? (
-                <p className="mt-3 font-sans text-sm text-copy-muted">載入中…</p>
-            ) : years.length === 0 ? (
-                <p className="mt-3 font-sans text-sm text-copy-muted">目前沒有任何學年度資料。</p>
-            ) : (
-                <div className="mt-3 overflow-x-auto">
-                    {rowError ? (
-                        <p className="mb-2 font-sans text-sm text-red-600">{rowError}</p>
-                    ) : null}
-                    <table className="w-full min-w-[42rem] border-collapse text-left font-sans text-sm">
-                        <thead className="text-copy-muted">
-                            <tr className="border-b border-ink/10">
-                                <th className="py-1.5 pr-3 font-medium">學年度</th>
-                                <th className="py-1.5 pr-3 font-medium">招生人數</th>
-                                <th className="py-1.5 pr-3 font-medium">報名人數</th>
-                                <th className="py-1.5 pr-3 font-medium">正取人數</th>
-                                <th className="py-1.5 pr-3 font-medium">備取人數</th>
-                                <th className="py-1.5 pr-3 font-medium">最終遞補人數</th>
-                                <th className="py-1.5 pr-3 font-medium">備註</th>
-                                <th className="py-1.5 pr-3 font-medium">狀態</th>
-                                <th className="py-1.5 pr-3 font-medium" />
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-ink/10 text-ink/80">
-                            {years.map((entry) => {
-                                const edit = rowEdits[entry.program_identifier];
-                                if (!edit) return null;
-                                const rowInputClass = `${inputClass} w-[4.5rem]`;
-                                return (
-                                    <tr key={entry.program_identifier}>
-                                        <td className="py-1.5 pr-3 whitespace-nowrap">
-                                            {entry.academic_year}
-                                        </td>
-                                        <td className="py-1.5 pr-3">
-                                            <input
-                                                className={rowInputClass}
-                                                value={edit.admission_quota}
-                                                onChange={(event) =>
-                                                    setRowEdits((prev) => ({
-                                                        ...prev,
-                                                        [entry.program_identifier]: {
-                                                            ...edit,
-                                                            admission_quota: event.target.value
-                                                        }
-                                                    }))
-                                                }
-                                            />
-                                        </td>
-                                        <td className="py-1.5 pr-3">
-                                            <input
-                                                className={rowInputClass}
-                                                value={edit.applicant_count}
-                                                onChange={(event) =>
-                                                    setRowEdits((prev) => ({
-                                                        ...prev,
-                                                        [entry.program_identifier]: {
-                                                            ...edit,
-                                                            applicant_count: event.target.value
-                                                        }
-                                                    }))
-                                                }
-                                            />
-                                        </td>
-                                        <td className="py-1.5 pr-3">
-                                            <input
-                                                className={rowInputClass}
-                                                value={edit.admitted_count}
-                                                onChange={(event) =>
-                                                    setRowEdits((prev) => ({
-                                                        ...prev,
-                                                        [entry.program_identifier]: {
-                                                            ...edit,
-                                                            admitted_count: event.target.value
-                                                        }
-                                                    }))
-                                                }
-                                            />
-                                        </td>
-                                        <td className="py-1.5 pr-3">
-                                            <input
-                                                className={rowInputClass}
-                                                value={edit.waitlisted_count}
-                                                onChange={(event) =>
-                                                    setRowEdits((prev) => ({
-                                                        ...prev,
-                                                        [entry.program_identifier]: {
-                                                            ...edit,
-                                                            waitlisted_count: event.target.value
-                                                        }
-                                                    }))
-                                                }
-                                            />
-                                        </td>
-                                        <td className="py-1.5 pr-3">
-                                            <input
-                                                className={rowInputClass}
-                                                value={edit.promoted_count}
-                                                onChange={(event) =>
-                                                    setRowEdits((prev) => ({
-                                                        ...prev,
-                                                        [entry.program_identifier]: {
-                                                            ...edit,
-                                                            promoted_count: event.target.value
-                                                        }
-                                                    }))
-                                                }
-                                            />
-                                        </td>
-                                        <td className="py-1.5 pr-3">
-                                            <input
-                                                className={`${inputClass} w-36`}
-                                                value={edit.notes}
-                                                onChange={(event) =>
-                                                    setRowEdits((prev) => ({
-                                                        ...prev,
-                                                        [entry.program_identifier]: {
-                                                            ...edit,
-                                                            notes: event.target.value
-                                                        }
-                                                    }))
-                                                }
-                                            />
-                                        </td>
-                                        <td className="py-1.5 pr-3 whitespace-nowrap">
-                                            {programStatusLabel[entry.review_status] ??
-                                                entry.review_status}
-                                        </td>
-                                        <td className="py-1.5 pr-3">
-                                            <div className="flex items-center gap-2 whitespace-nowrap">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setDeleteTarget(entry);
-                                                        setDeleteReason("");
-                                                        setDeleteError(null);
-                                                    }}
-                                                    disabled={savingRow !== null || deletingYear}
-                                                    className="font-sans text-xs font-bold text-red-600 underline underline-offset-2 disabled:opacity-50"
-                                                >
-                                                    移除
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => void saveRow(entry)}
-                                                    disabled={savingRow !== null || deletingYear}
-                                                    className="font-sans text-xs font-bold text-ink underline underline-offset-2 disabled:opacity-50"
-                                                >
-                                                    {savingRow === entry.program_identifier
-                                                        ? "儲存中…"
-                                                        : "儲存"}
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            )}
-            <Dialog.Root
-                open={deleteTarget !== null}
-                onOpenChange={(open) => {
-                    if (!open && !deletingYear) {
-                        setDeleteTarget(null);
-                        setDeleteReason("");
-                        setDeleteError(null);
-                    }
-                }}
-            >
-                <Dialog.Portal>
-                    <Dialog.Overlay className="fixed inset-0 z-[80] bg-ink/40" />
-                    <Dialog.Content className="fixed top-1/2 left-1/2 z-[90] max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[var(--radius-panel)] bg-surface p-6 shadow-[var(--shadow-card)]">
-                        <Dialog.Title className="font-serif text-xl text-ink">
-                            移除歷史招生資料
-                        </Dialog.Title>
-                        <Dialog.Description className="mt-2 font-sans text-sm leading-6 text-copy-muted">
-                            {deleteTarget
-                                ? `確定移除 ${deleteTarget.academic_year} 學年度「${deleteTarget.school_name}・${deleteTarget.admission_program_name}」(${deleteTarget.program_identifier})？此操作會刪除該年度招生資料及其考試項目、招生時程，管理紀錄仍會保留。若已有報名或放榜資料引用此校系，系統會拒絕移除。`
-                                : "此操作會移除該年度招生資料。"}
-                        </Dialog.Description>
-                        <label className="mt-4 block font-sans text-sm font-medium text-ink">
-                            移除原因（必填）
-                            <textarea
-                                className={`${inputClass} mt-1 min-h-20 w-full resize-y`}
-                                value={deleteReason}
-                                onChange={(event) => setDeleteReason(event.target.value)}
-                                maxLength={2000}
-                                placeholder="例如：學年度輸入錯誤，應為 116"
-                                disabled={deletingYear}
-                            />
-                        </label>
-                        {deleteError ? (
-                            <p role="alert" className="mt-2 font-sans text-sm text-red-600">
-                                {deleteError}
-                            </p>
-                        ) : null}
-                        <div className="mt-5 flex justify-end gap-2">
-                            <button
-                                type="button"
-                                onClick={() => setDeleteTarget(null)}
-                                disabled={deletingYear}
-                                className="h-10 rounded-[var(--radius-small)] border border-ink/15 px-4 font-sans text-sm font-bold text-ink disabled:opacity-50"
-                            >
-                                取消
-                            </button>
-                            <Button
-                                type="button"
-                                onClick={() => void removeHistoricalYear()}
-                                disabled={deletingYear || !deleteReason.trim()}
-                                className="h-10 bg-red-600 px-4 font-sans text-sm hover:bg-red-700 active:bg-red-800"
-                            >
-                                {deletingYear ? "移除中…" : "確認移除"}
-                            </Button>
-                        </div>
-                    </Dialog.Content>
-                </Dialog.Portal>
-            </Dialog.Root>
-        </div>
+        <HistoricalEditor
+            program={program}
+            years={years}
+            adding={adding}
+            setAdding={setAdding}
+            newYear={newYear}
+            setNewYear={setNewYear}
+            admissionQuota={admissionQuota}
+            setAdmissionQuota={setAdmissionQuota}
+            applicantCount={applicantCount}
+            setApplicantCount={setApplicantCount}
+            admittedCount={admittedCount}
+            setAdmittedCount={setAdmittedCount}
+            waitlistedCount={waitlistedCount}
+            setWaitlistedCount={setWaitlistedCount}
+            promotedCount={promotedCount}
+            setPromotedCount={setPromotedCount}
+            notesInput={notesInput}
+            setNotesInput={setNotesInput}
+            pending={pending}
+            error={error}
+            rowEdits={rowEdits}
+            setRowEdits={setRowEdits}
+            savingRows={savingRows}
+            rowError={rowError}
+            deleteTarget={deleteTarget}
+            setDeleteTarget={setDeleteTarget}
+            deleteReason={deleteReason}
+            setDeleteReason={setDeleteReason}
+            deletingYear={deletingYear}
+            deleteError={deleteError}
+            setDeleteError={setDeleteError}
+            programStatusLabel={programStatusLabel}
+            submitNewYear={submitNewYear}
+            saveRow={saveRow}
+            removeHistoricalYear={removeHistoricalYear}
+        />
     );
 }
 
@@ -4414,217 +4211,6 @@ function formatExamWeight(item: AdmissionExamItem): string {
     return "—";
 }
 
-function programToInput(program: AdminAdmissionProgram): AdmissionProgramInput {
-    const pageMatch = program.source_locator.match(/-(\d{1,3})$/);
-    return {
-        academic_year: program.academic_year,
-        school_code: program.school_code,
-        program_code: program.program_code,
-        admission_program_name: program.admission_program_name,
-        admission_quota: program.admission_quota,
-        exam_items: program.exam_items,
-        timeline_events: program.timeline_events,
-        brochure_is_tentative: program.brochure_is_tentative,
-        consultation_phone: program.consultation_phone,
-        consultation_email: program.consultation_email,
-        consultation_contact: program.consultation_contact,
-        brochure_url: program.brochure_url,
-        special_talent_target: program.special_talent_target,
-        different_education_backgrounds: program.different_education_backgrounds,
-        different_education_other: program.different_education_other,
-        notes: program.notes,
-        source_page: pageMatch ? Number(pageMatch[1]) : undefined,
-        registration_fee: program.registration_fee,
-        exam_location: program.exam_location,
-        recommendation_letter_deadline: program.recommendation_letter_deadline,
-        portfolio_deadline: program.portfolio_deadline,
-        checkin_waitlist_process: program.checkin_waitlist_process,
-        fee_reduction_eligibility: program.fee_reduction_eligibility,
-        admission_group: program.admission_group,
-        cross_group: program.cross_group,
-        admission_category: program.admission_category,
-        priority_admission: program.priority_admission,
-        portfolio_required: program.portfolio_required,
-        recommendation_letter_type: program.recommendation_letter_type,
-        max_applicable_programs: program.max_applicable_programs,
-        applicant_count: program.applicant_count,
-        interview_count: program.interview_count,
-        admitted_count: program.admitted_count,
-        waitlisted_count: program.waitlisted_count,
-        promoted_count: program.promoted_count,
-        admission_rate: program.admission_rate,
-        first_stage_pass_rate: program.first_stage_pass_rate,
-        competition_ratio: program.competition_ratio,
-        school_official_url: program.school_official_url,
-        department_official_url: program.department_official_url
-    };
-}
-
-function candidateToProgramInput(candidate: BrochureUploadCandidate): AdmissionProgramInput {
-    const data: Record<string, unknown> = candidate.data;
-    const rawExamItems = Array.isArray(data.exam_items) ? data.exam_items : [];
-    const sourcePage =
-        candidate.source_page && candidate.source_page > 0
-            ? candidate.source_page
-            : asNumber(data.source_page, 0) || undefined;
-    const examItems = rawExamItems.filter(isRecord).map((item, index) => {
-        const normalized: AdmissionExamItem = {
-            name: asText(item.name, ""),
-            stage: asText(item.stage, "-"),
-            sort_order: asNumber(item.sort_order, index + 1) || index + 1,
-            description: asText(item.description, ""),
-            source_page: asText(item.source_page, sourcePage ? String(sourcePage) : "-")
-        };
-        const weight = asOptionalNumber(item.weight_percent);
-        const multiplier = asOptionalNumber(item.multiplier);
-        if (weight !== undefined) normalized.weight_percent = weight;
-        if (multiplier !== undefined) normalized.multiplier = multiplier;
-        return normalized;
-    });
-    const rawTimelineEvents = Array.isArray(data.timeline_events) ? data.timeline_events : [];
-    const timelineEvents = rawTimelineEvents.filter(isRecord).map(
-        (event, index): AdmissionTimelineEvent => ({
-            name: asText(event.name, ""),
-            start_date: asText(event.start_date),
-            start_time: asText(event.start_time),
-            end_date: asText(event.end_date),
-            end_time: asText(event.end_time),
-            sort_order: asNumber(event.sort_order, index + 1) || index + 1,
-            notes: asText(event.notes)
-        })
-    );
-
-    return {
-        academic_year: asNumber(data.academic_year, 0),
-        school_code: asCode(data.school_code),
-        program_code: candidate.program_code || asCode(data.program_code),
-        admission_program_name: asText(data.admission_program_name, ""),
-        admission_quota: asNumber(data.admission_quota, 0),
-        exam_items: examItems,
-        timeline_events: timelineEvents,
-        brochure_is_tentative: data.brochure_is_tentative === true,
-        consultation_phone: asText(data.consultation_phone),
-        consultation_email: asText(data.consultation_email),
-        consultation_contact: asText(data.consultation_contact),
-        brochure_url: asText(data.brochure_url),
-        special_talent_target: asText(data.special_talent_target),
-        different_education_backgrounds: asText(data.different_education_backgrounds),
-        different_education_other: asText(data.different_education_other),
-        notes: asText(data.notes),
-        registration_fee: asText(data.registration_fee),
-        exam_location: asText(data.exam_location),
-        recommendation_letter_deadline: asText(data.recommendation_letter_deadline),
-        portfolio_deadline: asText(data.portfolio_deadline),
-        checkin_waitlist_process: asText(data.checkin_waitlist_process),
-        fee_reduction_eligibility: asText(data.fee_reduction_eligibility),
-        admission_group: asText(data.admission_group),
-        cross_group: asText(data.cross_group),
-        admission_category: asText(data.admission_category),
-        priority_admission: asText(data.priority_admission),
-        portfolio_required: asText(data.portfolio_required),
-        recommendation_letter_type: asText(data.recommendation_letter_type),
-        max_applicable_programs: asText(data.max_applicable_programs),
-        applicant_count: asText(data.applicant_count),
-        interview_count: asText(data.interview_count),
-        admitted_count: asText(data.admitted_count),
-        waitlisted_count: asText(data.waitlisted_count),
-        promoted_count: asText(data.promoted_count),
-        admission_rate: asText(data.admission_rate),
-        first_stage_pass_rate: asText(data.first_stage_pass_rate),
-        competition_ratio: asText(data.competition_ratio),
-        school_official_url: asText(data.school_official_url),
-        department_official_url: asText(data.department_official_url),
-        ...(sourcePage ? { source_page: sourcePage } : {})
-    };
-}
-
-// Standard 招生時程 milestones (大表's 13 columns plus 簡章公告), pre-filled with
-// "-" so a new program starts with every standard slot ready to fill in.
-const DEFAULT_TIMELINE_MILESTONES = [
-    "簡章公告",
-    "網路報名",
-    "上傳指定繳交資料",
-    "特殊身分考生上傳證明期限",
-    "推薦函截止",
-    "二階（複試）名單公布",
-    "二階（面試）",
-    "錄取放榜",
-    "成績複查申請期限",
-    "正取生報到",
-    "備取生報到",
-    "開始遞補",
-    "已報到生放棄資格截止",
-    "備取生遞補作業截止"
-];
-
-function defaultTimelineEvents(): AdmissionTimelineEvent[] {
-    return DEFAULT_TIMELINE_MILESTONES.map((name, index) => ({
-        name,
-        start_date: "-",
-        start_time: "-",
-        end_date: "-",
-        end_time: "-",
-        sort_order: index + 1,
-        notes: "-"
-    }));
-}
-
-function emptyProgramInput(academicYear: number, schoolCode: string): AdmissionProgramInput {
-    return {
-        academic_year: academicYear,
-        school_code: schoolCode,
-        program_code: "",
-        admission_program_name: "",
-        admission_quota: 0,
-        exam_items: [],
-        timeline_events: defaultTimelineEvents(),
-        brochure_is_tentative: false,
-        consultation_phone: "-",
-        consultation_email: "-",
-        consultation_contact: "-",
-        brochure_url: "-",
-        special_talent_target: "-",
-        different_education_backgrounds: "-",
-        different_education_other: "-",
-        notes: "-",
-        registration_fee: "-",
-        exam_location: "-",
-        recommendation_letter_deadline: "-",
-        portfolio_deadline: "-",
-        checkin_waitlist_process: "-",
-        fee_reduction_eligibility: "-",
-        admission_group: "-",
-        cross_group: "-",
-        admission_category: "-",
-        priority_admission: "-",
-        portfolio_required: "-",
-        recommendation_letter_type: "-",
-        max_applicable_programs: "-",
-        applicant_count: "-",
-        interview_count: "-",
-        admitted_count: "-",
-        waitlisted_count: "-",
-        promoted_count: "-",
-        admission_rate: "-",
-        first_stage_pass_rate: "-",
-        competition_ratio: "-",
-        school_official_url: "-",
-        department_official_url: "-"
-    };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function asText(value: unknown, fallback = "-"): string {
-    if (typeof value === "string" && value.trim() && value.trim() !== "null") {
-        return value.trim();
-    }
-    if (typeof value === "number" && Number.isFinite(value)) return String(value);
-    return fallback;
-}
-
 function displayFormValue(value: string): string {
     return value === "-" ? "" : value;
 }
@@ -4641,26 +4227,6 @@ function detectedText(value?: string): string {
 
 function dateInputValue(value: string): string {
     return value === "-" ? "" : value;
-}
-
-function asCode(value: unknown): string {
-    const text = asText(value, "");
-    return text === "-" ? "" : text;
-}
-
-function asNumber(value: unknown, fallback: number): number {
-    if (typeof value === "number" && Number.isFinite(value)) return value;
-    if (typeof value === "string" && value.trim()) {
-        const parsed = Number(value.trim());
-        if (Number.isFinite(parsed)) return parsed;
-    }
-    return fallback;
-}
-
-function asOptionalNumber(value: unknown): number | undefined {
-    if (value === null || value === undefined || value === "") return undefined;
-    const parsed = asNumber(value, Number.NaN);
-    return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function optionalNumber(value: string): number | undefined {

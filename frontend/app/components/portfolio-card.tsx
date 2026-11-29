@@ -135,12 +135,16 @@ export default function PortfolioCard({
                     {showAuthor && (
                         <p className="mt-2 font-sans text-sm text-copy-muted">
                             分享者：
-                            <Link
-                                href={userHref(portfolio.author_username)}
-                                className="text-ink underline-offset-4 hover:underline"
-                            >
-                                {portfolio.author_name}
-                            </Link>
+                            {portfolio.author_profile_slug ? (
+                                <Link
+                                    href={userHref(portfolio.author_profile_slug)}
+                                    className="text-ink underline-offset-4 hover:underline"
+                                >
+                                    {portfolio.author_name}
+                                </Link>
+                            ) : (
+                                <span className="text-ink">{portfolio.author_name}</span>
+                            )}
                         </p>
                     )}
                     {actions && (

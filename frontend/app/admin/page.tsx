@@ -8,6 +8,8 @@ import {
     BookOpen,
     CircleHelp,
     FileText,
+    GraduationCap,
+    Link2,
     Megaphone,
     MessageCircle,
     ScrollText,
@@ -31,14 +33,28 @@ import {
     formatDate as formatDateTime,
     LoadingState
 } from "./admin-ui";
-import { identityStatusLabels } from "../lib/api/profile";
+import { identityTypeLabels } from "../lib/api/profile";
 
 const adminModules = [
+    {
+        href: "/admin/school-directory",
+        label: "學校名錄",
+        description: "統一維護個人資料使用的大專院校與高中職名單，整理未收錄校名回報。",
+        icon: GraduationCap,
+        status: "open"
+    },
     {
         href: "/admin/admissions",
         label: "簡章管理",
         description: "同步、上傳與審核官方招生簡章。",
         icon: BookOpen,
+        status: "open"
+    },
+    {
+        href: "/admin/admissions/program-links",
+        label: "校系連結",
+        description: "管理學校官網、系網與 ColleGo! 連結；人工確認上架後才會公開於「關於學系」。",
+        icon: Link2,
         status: "open"
     },
     {
@@ -90,10 +106,11 @@ const adminModules = [
         status: "planned"
     },
     {
+        href: "/admin/articles",
         label: "文章管理",
-        description: "管理心得文章的審核與發布狀態。",
+        description: "檢視待審心得文章，確認全文後上架或退回修改。",
         icon: FileText,
-        status: "planned"
+        status: "open"
     },
     {
         href: "/admin/forum",
@@ -103,10 +120,18 @@ const adminModules = [
         status: "open"
     },
     {
+        href: "/admin/verification",
         label: "身份驗證",
-        description: "審核本年度與往年特選錄取生的身份申請。",
+        description: "審核應屆、歷屆特選生、家長與師長的身份申請。",
         icon: ShieldCheck,
-        status: "planned"
+        status: "open"
+    },
+    {
+        href: "/admin/portfolios",
+        label: "備審審核",
+        description: "檢視交換與公開備審的 PDF，通過後才會分享。",
+        icon: FileText,
+        status: "open"
     },
     {
         label: "放榜批次",
@@ -115,10 +140,11 @@ const adminModules = [
         status: "planned"
     },
     {
+        href: "/admin/support",
         label: "客服單",
-        description: "追蹤使用者回報與客服處理進度。",
+        description: "回覆使用者的客服單、下載附件並結案。",
         icon: CircleHelp,
-        status: "planned"
+        status: "open"
     }
 ] as const;
 
@@ -303,9 +329,11 @@ export default function AdminDashboardPage() {
                                         ["總數", stats.accounts.total],
                                         ["啟用中", stats.accounts.active],
                                         ["已停權", stats.accounts.suspended],
-                                        ["已驗證身份", stats.accounts.verified],
-                                        [identityStatusLabels.student, stats.accounts.students],
-                                        [identityStatusLabels.senior, stats.accounts.seniors]
+                                        ["信箱已驗證", stats.accounts.verified],
+                                        [identityTypeLabels.student, stats.accounts.students],
+                                        [identityTypeLabels.senior, stats.accounts.seniors],
+                                        [identityTypeLabels.parent, stats.accounts.parents],
+                                        [identityTypeLabels.educator, stats.accounts.educators]
                                     ]}
                                 />
                                 <StatGroup

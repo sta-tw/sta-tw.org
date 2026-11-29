@@ -12,7 +12,8 @@ import { Input } from "../../../components/input";
 import RadioGroup from "../../../components/radio-group";
 import SchoolPicker, {
     findSchoolByName,
-    useSchoolDirectory
+    useSchoolDirectory,
+    type SchoolOption
 } from "../../../components/school-picker";
 import Select from "../../../components/select";
 import { ErrorText, Resource } from "../../../components/status";
@@ -99,7 +100,18 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
     const saving = pending !== null;
 
     const verified = me ? me.account.identity_status !== "temporary" : false;
-    const programs = usePrograms(findSchoolByName(directory.schools, school)?.school_code);
+    const selectedSchool = findSchoolByName(directory.schools, school);
+    const programs = usePrograms(selectedSchool?.school_code);
+    const schoolOptions = useMemo<SchoolOption[]>(
+        () =>
+            (directory.schools ?? []).map((item) => ({
+                id: item.school_code,
+                code: item.school_code,
+                name: item.school_name,
+                category: "大專院校" as const
+            })),
+        [directory.schools]
+    );
 
     const errors = {
         year: year ? null : "請選擇申請學年度。",
@@ -186,7 +198,13 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
                         required
                         error={shown(errors.school ?? directory.error)}
                     >
-                        <SchoolPicker directory={directory} value={school} onChange={setSchool} />
+                        <SchoolPicker
+                            options={schoolOptions}
+                            value={school}
+                            selectedId={selectedSchool?.school_code ?? null}
+                            onChange={setSchool}
+                            onSelect={(option) => setSchool(option.name)}
+                        />
                     </Field>
                 </div>
                 <Field

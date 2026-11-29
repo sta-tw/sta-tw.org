@@ -8,19 +8,13 @@ import {
     listAdminAdmissionsContributions,
     reviewAdminAdmissionsContribution,
     type AdmissionsContribution,
+    type ContributionAttachmentPurpose,
     type ContributionCategory,
     type ContributionStatus
 } from "../../../lib/api/contributions";
 import { ApiError } from "../../../lib/api/types";
 import { useAdmin } from "../../admin-context";
-import {
-    AdminPanel,
-    Badge,
-    EmptyState,
-    ErrorText,
-    formatDate,
-    LoadingState
-} from "../../admin-ui";
+import { AdminPanel, Badge, EmptyState, ErrorText, formatDate, LoadingState } from "../../admin-ui";
 
 const categoryLabels: Record<ContributionCategory, string> = {
     applicants: "應屆報名人數",
@@ -33,6 +27,13 @@ const statusLabels: Record<ContributionStatus, string> = {
     pending: "待審核",
     accepted: "已採用",
     rejected: "未採用"
+};
+
+const attachmentPurposeLabels: Record<ContributionAttachmentPurpose, string> = {
+    data: "資料檔",
+    evidence: "佐證資料",
+    brochure: "歷屆簡章",
+    legacy: "既有附件（用途未分類）"
 };
 
 export default function AdmissionsContributionsView() {
@@ -48,9 +49,12 @@ export default function AdmissionsContributionsView() {
     } | null>(null);
     const attachmentURLRef = useRef<string | null>(null);
 
-    useEffect(() => () => {
-        if (attachmentURLRef.current) URL.revokeObjectURL(attachmentURLRef.current);
-    }, []);
+    useEffect(
+        () => () => {
+            if (attachmentURLRef.current) URL.revokeObjectURL(attachmentURLRef.current);
+        },
+        []
+    );
 
     const load = useCallback(async () => {
         setError(null);
@@ -90,7 +94,11 @@ export default function AdmissionsContributionsView() {
         setBusyID(item.id);
         setError(null);
         try {
-            const blob = await getAdminAdmissionsContributionContent(item.id, attachmentID, mfaCode || undefined);
+            const blob = await getAdminAdmissionsContributionContent(
+                item.id,
+                attachmentID,
+                mfaCode || undefined
+            );
             const url = URL.createObjectURL(blob);
             if (attachmentURLRef.current) URL.revokeObjectURL(attachmentURLRef.current);
             attachmentURLRef.current = url;
@@ -102,12 +110,20 @@ export default function AdmissionsContributionsView() {
         }
     }
 
-    async function downloadAttachment(item: AdmissionsContribution, attachmentID: string, filename: string) {
+    async function downloadAttachment(
+        item: AdmissionsContribution,
+        attachmentID: string,
+        filename: string
+    ) {
         if (busyID) return;
         setBusyID(item.id);
         setError(null);
         try {
-            const blob = await getAdminAdmissionsContributionContent(item.id, attachmentID, mfaCode || undefined);
+            const blob = await getAdminAdmissionsContributionContent(
+                item.id,
+                attachmentID,
+                mfaCode || undefined
+            );
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
             link.href = url;
@@ -137,7 +153,9 @@ export default function AdmissionsContributionsView() {
                         篩選
                         <select
                             value={status}
-                            onChange={(event) => setStatus(event.target.value as ContributionStatus | "all")}
+                            onChange={(event) =>
+                                setStatus(event.target.value as ContributionStatus | "all")
+                            }
                             className="h-10 rounded-[var(--radius-small)] border border-ink/15 bg-surface px-3 text-sm"
                         >
                             <option value="pending">待審核</option>
@@ -151,7 +169,11 @@ export default function AdmissionsContributionsView() {
                 {error ? (
                     <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
                         <ErrorText>{error}</ErrorText>
-                        <Button variant="secondary" className="h-9 px-4 text-sm" onClick={() => void load()}>
+                        <Button
+                            variant="secondary"
+                            className="h-9 px-4 text-sm"
+                            onClick={() => void load()}
+                        >
                             重新載入
                         </Button>
                     </div>
@@ -159,10 +181,18 @@ export default function AdmissionsContributionsView() {
 
                 <section className="mt-6 flex flex-col gap-4" aria-label="資料回報清單">
                     {items === null ? (
-                        <AdminPanel><LoadingState label="載入資料回報…" /></AdminPanel>
+                        <AdminPanel>
+                            <LoadingState label="載入資料回報…" />
+                        </AdminPanel>
                     ) : items.length === 0 ? (
                         <AdminPanel>
-                            <EmptyState label={error ? "載入失敗，請使用上方按鈕重新載入。" : "目前沒有符合條件的回報資料。"} />
+                            <EmptyState
+                                label={
+                                    error
+                                        ? "載入失敗，請使用上方按鈕重新載入。"
+                                        : "目前沒有符合條件的回報資料。"
+                                }
+                            />
                         </AdminPanel>
                     ) : (
                         items.map((item) => (
@@ -170,7 +200,11 @@ export default function AdmissionsContributionsView() {
                                 key={item.id}
                                 item={item}
                                 busy={busyID === item.id}
-                                activeAttachment={activeAttachment?.contributionID === item.id ? activeAttachment : null}
+                                activeAttachment={
+                                    activeAttachment?.contributionID === item.id
+                                        ? activeAttachment
+                                        : null
+                                }
                                 onReview={review}
                                 onLoadAttachment={loadAttachment}
                                 onDownloadAttachment={downloadAttachment}
@@ -196,7 +230,11 @@ function ContributionCard({
     activeAttachment: { contributionID: string; attachmentID: string; url: string } | null;
     onReview: (item: AdmissionsContribution, status: "accepted" | "rejected") => void;
     onLoadAttachment: (item: AdmissionsContribution, attachmentID: string) => void;
-    onDownloadAttachment: (item: AdmissionsContribution, attachmentID: string, filename: string) => void;
+    onDownloadAttachment: (
+        item: AdmissionsContribution,
+        attachmentID: string,
+        filename: string
+    ) => void;
 }) {
     return (
         <AdminPanel className="p-5 sm:p-6">
@@ -206,12 +244,21 @@ function ContributionCard({
                         <h2 className="font-serif text-xl text-ink">
                             {item.school_name || categoryLabels[item.category]}
                         </h2>
-                        <Badge tone={item.status === "accepted" ? "positive" : item.status === "rejected" ? "negative" : "warning"}>
+                        <Badge
+                            tone={
+                                item.status === "accepted"
+                                    ? "positive"
+                                    : item.status === "rejected"
+                                      ? "negative"
+                                      : "warning"
+                            }
+                        >
                             {statusLabels[item.status]}
                         </Badge>
                     </div>
                     <p className="mt-1 font-sans text-sm text-copy-muted">
-                        {categoryLabels[item.category]}・{item.academic_year} 學年度・{formatDate(item.created_at)}
+                        {categoryLabels[item.category]}・{item.academic_year} 學年度・
+                        {formatDate(item.created_at)}
                     </p>
                 </div>
                 {item.status === "pending" ? (
@@ -221,7 +268,11 @@ function ContributionCard({
                             disabled={busy}
                             onClick={() => onReview(item, "accepted")}
                         >
-                            {busy ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Check aria-hidden className="size-4" />}
+                            {busy ? (
+                                <Loader2 aria-hidden className="size-4 animate-spin" />
+                            ) : (
+                                <Check aria-hidden className="size-4" />
+                            )}
                             採用
                         </Button>
                         <Button
@@ -251,8 +302,17 @@ function ContributionCard({
             {item.data_text ? (
                 <section className="mt-5">
                     <h3 className="font-sans text-sm font-bold text-ink">回報內容</h3>
-                    <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-[var(--radius-small)] bg-ink/[0.035] p-4 font-sans text-sm leading-6 text-ink">{item.data_text}</pre>
+                    <pre className="mt-2 overflow-x-auto rounded-[var(--radius-small)] bg-ink/[0.035] p-4 font-sans text-sm leading-6 whitespace-pre-wrap text-ink">
+                        {item.data_text}
+                    </pre>
                 </section>
+            ) : null}
+
+            {item.category !== "historical_brochure" &&
+            !item.attachments?.some((attachment) => attachment.purpose === "evidence") ? (
+                <p className="mt-5 rounded-[var(--radius-small)] border border-amber-200 bg-amber-50 px-4 py-3 font-sans text-sm leading-6 text-amber-800">
+                    這筆回報尚無標記為佐證資料的附件，審核時可聯絡回報者補件。
+                </p>
             ) : null}
 
             {item.reference_url ? (
@@ -270,17 +330,37 @@ function ContributionCard({
 
             {item.attachments?.length ? (
                 <section className="mt-5 border-t border-ink/10 pt-4">
-                    <h3 className="font-sans text-sm font-bold text-ink">上傳檔案</h3>
+                    <h3 className="font-sans text-sm font-bold text-ink">附件</h3>
                     <ul className="mt-3 grid gap-3">
                         {item.attachments.map((attachment) => {
                             const previewURL =
-                                activeAttachment?.attachmentID === attachment.id ? activeAttachment.url : undefined;
+                                activeAttachment?.attachmentID === attachment.id
+                                    ? activeAttachment.url
+                                    : undefined;
                             const isPDF = attachment.mime_type === "application/pdf";
                             return (
-                                <li key={attachment.id} className="rounded-[var(--radius-small)] border border-ink/10 bg-white/60 p-3">
+                                <li
+                                    key={attachment.id}
+                                    className="rounded-[var(--radius-small)] border border-ink/10 bg-white/60 p-3"
+                                >
                                     <div className="flex flex-wrap items-center justify-between gap-3">
                                         <div className="min-w-0">
-                                            <p className="break-all font-sans text-sm font-medium text-ink">{attachment.file_name}</p>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <p className="font-sans text-sm font-medium break-all text-ink">
+                                                    {attachment.file_name}
+                                                </p>
+                                                <Badge
+                                                    tone={
+                                                        attachment.purpose === "evidence"
+                                                            ? "positive"
+                                                            : attachment.purpose === "legacy"
+                                                              ? "warning"
+                                                              : "neutral"
+                                                    }
+                                                >
+                                                    {attachmentPurposeLabels[attachment.purpose]}
+                                                </Badge>
+                                            </div>
                                             <p className="mt-1 font-sans text-xs text-copy-muted">
                                                 {formatFileSize(attachment.size_bytes)}
                                             </p>
@@ -291,9 +371,18 @@ function ContributionCard({
                                                     variant="secondary"
                                                     className="h-9 gap-2 px-3 text-sm"
                                                     disabled={busy}
-                                                    onClick={() => onLoadAttachment(item, attachment.id)}
+                                                    onClick={() =>
+                                                        onLoadAttachment(item, attachment.id)
+                                                    }
                                                 >
-                                                    {busy ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Eye aria-hidden className="size-4" />}
+                                                    {busy ? (
+                                                        <Loader2
+                                                            aria-hidden
+                                                            className="size-4 animate-spin"
+                                                        />
+                                                    ) : (
+                                                        <Eye aria-hidden className="size-4" />
+                                                    )}
                                                     {previewURL ? "重新載入預覽" : "站內預覽"}
                                                 </Button>
                                             ) : null}
@@ -301,7 +390,13 @@ function ContributionCard({
                                                 variant="secondary"
                                                 className="h-9 gap-2 px-3 text-sm"
                                                 disabled={busy}
-                                                onClick={() => onDownloadAttachment(item, attachment.id, attachment.file_name)}
+                                                onClick={() =>
+                                                    onDownloadAttachment(
+                                                        item,
+                                                        attachment.id,
+                                                        attachment.file_name
+                                                    )
+                                                }
                                             >
                                                 <Download aria-hidden className="size-4" />
                                                 下載
@@ -333,7 +428,7 @@ function Detail({ label, value }: { label: string; value: string }) {
     return (
         <div className="min-w-0">
             <dt className="font-sans text-xs font-bold tracking-wide text-copy-muted">{label}</dt>
-            <dd className="mt-1 break-words font-sans text-sm text-ink">{value}</dd>
+            <dd className="mt-1 font-sans text-sm break-words text-ink">{value}</dd>
         </div>
     );
 }

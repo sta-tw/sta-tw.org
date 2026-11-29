@@ -19,10 +19,14 @@ import {
     type AccountStatus,
     type AdminProfileLink,
     type AdminUser,
-    type AdminUserDetail,
-    type IdentityStatus
+    type AdminUserDetail
 } from "../../lib/api/admin";
-import { identityStatusLabels } from "../../lib/api/profile";
+import {
+    identityTypeLabels,
+    schoolIdentityVerificationLabels,
+    type SchoolIdentityVerificationStatus,
+    type VerifiedIdentityType
+} from "../../lib/api/profile";
 import { useAdmin } from "../admin-context";
 import {
     AdminDialog,
@@ -38,17 +42,23 @@ import {
     Th
 } from "../admin-ui";
 
-const identityLabel: Record<IdentityStatus, string> = identityStatusLabels;
-const identityOptions = (Object.keys(identityLabel) as IdentityStatus[]).map((value) => (
+const identityOptions = (Object.keys(identityTypeLabels) as VerifiedIdentityType[]).map((value) => (
     <option key={value} value={value}>
-        {identityLabel[value]}
+        {identityTypeLabels[value]}
     </option>
 ));
 
 function describeIdentity(
-    user: Pick<AdminUser, "identity_status" | "is_admissions_moderator" | "is_admin">
+    user: Pick<
+        AdminUser,
+        "school_identity_verified" | "identity_type" | "is_admissions_moderator" | "is_admin"
+    >
 ): string {
-    const labels = [identityLabel[user.identity_status]];
+    const verification =
+        schoolIdentityVerificationLabels[user.school_identity_verified ? "verified" : "unverified"];
+    const identityType = user.identity_type;
+    const labels = [verification];
+    if (identityType) labels.push(identityTypeLabels[identityType]);
     if (user.is_admissions_moderator) labels.push("版主");
     if (user.is_admin) labels.push("管理員");
     return labels.join("／");
@@ -71,7 +81,8 @@ const statusTone: Record<AccountStatus, "positive" | "warning" | "negative" | "n
 export default function UsersView() {
     const { mfaCode } = useAdmin();
     const [status, setStatus] = useState<AccountStatus | "">("");
-    const [identity, setIdentity] = useState<IdentityStatus | "">("");
+    const [verification, setVerification] = useState<SchoolIdentityVerificationStatus | "">("");
+    const [identityType, setIdentityType] = useState<VerifiedIdentityType | "">("");
     const [adminOnly, setAdminOnly] = useState(false);
     const [q, setQ] = useState("");
 
@@ -89,7 +100,8 @@ export default function UsersView() {
             const page = await listUsers(
                 {
                     status: status || undefined,
-                    identity: identity || undefined,
+                    verification: verification || undefined,
+                    identity: identityType || undefined,
                     role: adminOnly ? "admin" : undefined,
                     q: q.trim() || undefined,
                     cursor
@@ -158,11 +170,27 @@ export default function UsersView() {
                     </select>
                 </label>
                 <label className="flex flex-col gap-1">
-                    <span className="font-sans text-xs text-copy-muted">驗證身份</span>
+                    <span className="font-sans text-xs text-copy-muted">學校身份驗證</span>
                     <select
                         className={inputClass}
-                        value={identity}
-                        onChange={(e) => setIdentity(e.target.value as IdentityStatus | "")}
+                        value={verification}
+                        onChange={(e) =>
+                            setVerification(e.target.value as SchoolIdentityVerificationStatus | "")
+                        }
+                    >
+                        <option value="">全部</option>
+                        <option value="unverified">未驗證</option>
+                        <option value="verified">已驗證</option>
+                    </select>
+                </label>
+                <label className="flex flex-col gap-1">
+                    <span className="font-sans text-xs text-copy-muted">身份類別</span>
+                    <select
+                        className={inputClass}
+                        value={identityType}
+                        onChange={(e) =>
+                            setIdentityType(e.target.value as VerifiedIdentityType | "")
+                        }
                     >
                         <option value="">全部</option>
                         {identityOptions}
@@ -200,7 +228,7 @@ export default function UsersView() {
                     <thead>
                         <tr className="border-b border-ink/10 text-left text-copy-muted">
                             <Th>使用者名稱</Th>
-                            <Th>身份／角色</Th>
+                            <Th>驗證狀態／身份類別</Th>
                             <Th>帳號狀態</Th>
                             <Th>Email</Th>
                             <Th>最後登入</Th>
@@ -224,7 +252,30 @@ export default function UsersView() {
                                         ) : null}
                                     </span>
                                 </Td>
-                                <Td className="text-copy-muted">{describeIdentity(user)}</Td>
+                                <Td>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <Badge
+                                            tone={
+                                                user.school_identity_verified
+                                                    ? "positive"
+                                                    : "warning"
+                                            }
+                                        >
+                                            {
+                                                schoolIdentityVerificationLabels[
+                                                    user.school_identity_verified
+                                                        ? "verified"
+                                                        : "unverified"
+                                                ]
+                                            }
+                                        </Badge>
+                                        {user.identity_type ? (
+                                            <Badge>{identityTypeLabels[user.identity_type]}</Badge>
+                                        ) : null}
+                                        {user.is_admissions_moderator ? <Badge>版主</Badge> : null}
+                                        {user.is_admin ? <Badge>管理員</Badge> : null}
+                                    </div>
+                                </Td>
                                 <Td>
                                     <Badge tone={statusTone[user.account_status]}>
                                         {statusLabel[user.account_status]}
@@ -503,6 +554,22 @@ function UserActionDialog({
                                 onChange={(e) => setEditUsername(e.target.value)}
                             />
                         </label>
+                        <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-small)] bg-ink/[0.035] px-3 py-2 font-sans text-sm text-ink/75">
+                            <span>學校身份驗證</span>
+                            <Badge tone={detail.school_identity_verified ? "positive" : "warning"}>
+                                {
+                                    schoolIdentityVerificationLabels[
+                                        detail.school_identity_verified ? "verified" : "unverified"
+                                    ]
+                                }
+                            </Badge>
+                            <span>身份類別</span>
+                            {detail.identity_type ? (
+                                <Badge>{identityTypeLabels[detail.identity_type]}</Badge>
+                            ) : (
+                                <span>尚未設定</span>
+                            )}
+                        </div>
                         <label className="flex flex-col gap-1">
                             <span className="font-sans text-xs text-copy-muted">
                                 常用 Email（登入通知 / 密碼重置信收件地址）

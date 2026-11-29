@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { twMerge } from "tailwind-merge";
-import { ArrowLeft, Loader2, Lock, LogOut, ShieldAlert } from "lucide-react";
+import { ArrowLeft, ChevronDown, Loader2, Lock, LogOut, ShieldAlert } from "lucide-react";
 import Button from "../components/button";
 import { getCurrentAccount, logout, verifyAdminMfa } from "../lib/api/auth";
 import { ApiError, type Account } from "../lib/api/types";
@@ -26,12 +26,20 @@ type Status =
 
 const ADMISSIONS_ONLY_PATH = "/admin/admissions";
 
-const fullNavItems = [
+const primaryFullNavItems = [
     { href: "/admin", label: "總覽" },
     { href: "/admin/admissions", label: "簡章管理" },
-    { href: "/admin/admissions/contributions", label: "資料回報" },
+    { href: "/admin/admissions/contributions", label: "資料回報" }
+];
+
+const secondaryFullNavItems = [
+    { href: "/admin/articles", label: "文章管理" },
+    { href: "/admin/school-directory", label: "學校名錄" },
     { href: "/admin/policies", label: "條款維護" },
     { href: "/admin/advertising", label: "廣告中心" },
+    { href: "/admin/verification", label: "身份驗證" },
+    { href: "/admin/portfolios", label: "備審審核" },
+    { href: "/admin/support", label: "客服單" },
     { href: "/admin/applications", label: "交叉查榜" },
     { href: "/admin/users", label: "使用者" },
     { href: "/admin/audit-log", label: "稽核紀錄" }
@@ -200,17 +208,17 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         );
     }
 
-    const navItems = status.scope === "full" ? fullNavItems : admissionsOnlyNavItems;
+    const primaryNavItems = status.scope === "full" ? primaryFullNavItems : admissionsOnlyNavItems;
+    const hasActiveSecondaryItem = secondaryFullNavItems.some((item) =>
+        isNavItemActive(pathname, item.href)
+    );
 
     return (
         <AdminContextProvider value={{ account: status.account, mfaCode }}>
             <div className="min-h-svh bg-surface">
                 <header className="sticky top-0 z-50 w-full border-b border-ink/10 bg-surface/95 backdrop-blur-sm">
                     <div className="mx-auto flex max-w-screen-xl items-center justify-between gap-4 px-4 py-3 sm:px-6 sm:py-4 lg:px-16">
-                        <Link
-                            href="/"
-                            className="flex min-w-0 items-center gap-3 pr-2 lg:flex-none lg:pr-0"
-                        >
+                        <Link href="/" className="flex min-w-0 items-center gap-3 pr-2">
                             <Image
                                 src={logoIcon}
                                 alt="S.T.A Logo"
@@ -225,69 +233,89 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                             </span>
                         </Link>
 
-                        <nav className="hidden items-center gap-5 lg:flex">
-                            {navItems.map((item) => (
-                                <Link
-                                    key={item.href}
-                                    href={item.href}
-                                    className={twMerge(
-                                        "border-b-2 border-transparent py-2 font-sans text-base transition-colors",
-                                        pathname === item.href
-                                            ? "border-[#f6bd42] text-ink"
-                                            : "text-ink/70 hover:text-ink"
-                                    )}
-                                >
-                                    {item.label}
-                                </Link>
-                            ))}
+                        <div className="flex shrink-0 items-center gap-2 sm:gap-4">
                             <Link
                                 href="/"
-                                className="flex items-center gap-1.5 font-sans text-base text-ink/70 transition-colors hover:text-ink"
+                                className="flex items-center gap-1 font-sans text-sm text-ink/60 transition-colors hover:text-ink sm:gap-1.5"
                             >
-                                <ArrowLeft aria-hidden className="h-4 w-4" />
-                                回到前台
+                                <ArrowLeft aria-hidden className="size-4" />
+                                <span className="hidden sm:inline">回到前台</span>
+                                <span className="sm:hidden">前台</span>
                             </Link>
-                            <div className="flex items-center gap-2 border-l border-ink/15 pl-5">
-                                <span className="max-w-28 truncate font-sans text-sm text-ink/60">
-                                    {status.account.username}
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={handleLogout}
-                                    aria-label="登出"
-                                    className="rounded-[var(--radius-small)] p-1.5 text-ink/60 transition-colors hover:bg-ink/5 hover:text-ink"
-                                >
-                                    <LogOut aria-hidden className="h-4 w-4" />
-                                </button>
-                            </div>
-                        </nav>
-
-                        <button
-                            type="button"
-                            onClick={handleLogout}
-                            className="font-sans text-sm text-ink/60 hover:text-ink lg:hidden"
-                        >
-                            登出
-                        </button>
+                            <span className="hidden max-w-32 truncate border-l border-ink/15 pl-4 font-sans text-sm text-ink/60 xl:inline">
+                                {status.account.username}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={handleLogout}
+                                aria-label="登出"
+                                className="rounded-[var(--radius-small)] p-1.5 text-ink/60 transition-colors hover:bg-ink/5 hover:text-ink"
+                            >
+                                <LogOut aria-hidden className="size-4" />
+                                <span className="sr-only">登出</span>
+                            </button>
+                        </div>
                     </div>
-                    <nav className="mx-auto flex max-w-screen-xl gap-6 overflow-x-auto px-4 pb-3 sm:px-6 lg:hidden">
-                        {navItems.map((item) => (
+                    <nav
+                        aria-label="管理功能"
+                        className="mx-auto flex max-w-screen-xl items-center gap-5 overflow-visible px-4 pb-3 sm:px-6 lg:px-16"
+                    >
+                        {primaryNavItems.map((item) => (
                             <Link
                                 key={item.href}
                                 href={item.href}
+                                aria-current={
+                                    isNavItemActive(pathname, item.href) ? "page" : undefined
+                                }
                                 className={twMerge(
-                                    "shrink-0 border-b-2 border-transparent pb-1 font-sans text-sm",
-                                    pathname === item.href
+                                    "shrink-0 border-b-2 border-transparent pb-1 font-sans text-sm transition-colors sm:text-base",
+                                    isNavItemActive(pathname, item.href)
                                         ? "border-[#f6bd42] text-ink"
-                                        : "text-ink/60"
+                                        : "text-ink/60 hover:text-ink"
                                 )}
                             >
                                 {item.label}
                             </Link>
                         ))}
-                        <Link href="/" className="shrink-0 font-sans text-sm text-ink/60">
-                            回到前台
-                        </Link>
+                        {status.scope === "full" ? (
+                            <details className="group relative shrink-0">
+                                <summary
+                                    className={twMerge(
+                                        "flex cursor-pointer list-none items-center gap-1 border-b-2 border-transparent pb-1 font-sans text-sm transition-colors marker:hidden sm:text-base [&::-webkit-details-marker]:hidden",
+                                        hasActiveSecondaryItem
+                                            ? "border-[#f6bd42] text-ink"
+                                            : "text-ink/60 hover:text-ink"
+                                    )}
+                                >
+                                    更多
+                                    <ChevronDown
+                                        aria-hidden
+                                        className="size-4 transition-transform group-open:rotate-180"
+                                    />
+                                </summary>
+                                <div className="absolute top-full left-0 z-50 mt-2 grid min-w-44 gap-1 rounded-[var(--radius-small)] border border-ink/10 bg-surface p-2 shadow-lg">
+                                    {secondaryFullNavItems.map((item) => (
+                                        <Link
+                                            key={item.href}
+                                            href={item.href}
+                                            aria-current={
+                                                isNavItemActive(pathname, item.href)
+                                                    ? "page"
+                                                    : undefined
+                                            }
+                                            className={twMerge(
+                                                "rounded-[var(--radius-small)] px-3 py-2 font-sans text-sm transition-colors",
+                                                isNavItemActive(pathname, item.href)
+                                                    ? "bg-ink/5 font-semibold text-ink"
+                                                    : "text-ink/70 hover:bg-ink/5 hover:text-ink"
+                                            )}
+                                        >
+                                            {item.label}
+                                        </Link>
+                                    ))}
+                                </div>
+                            </details>
+                        ) : null}
                     </nav>
                 </header>
                 <main className="mx-auto flex min-h-[calc(100svh-5rem)] w-full max-w-screen-xl flex-1 flex-col px-5 py-8 sm:px-6 lg:px-16 lg:py-10">
@@ -296,6 +324,10 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             </div>
         </AdminContextProvider>
     );
+}
+
+function isNavItemActive(pathname: string, href: string): boolean {
+    return pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`));
 }
 
 function CenteredMessage({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {

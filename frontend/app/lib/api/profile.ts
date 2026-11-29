@@ -5,11 +5,17 @@ export interface ProfileLink {
     url: string;
 }
 
+export type IdentityStatus = "temporary" | "student" | "senior" | "parent" | "educator";
+export type VerifiedIdentityType = Exclude<IdentityStatus, "temporary">;
+export type SchoolIdentityVerificationStatus = "unverified" | "verified";
+
 /** profile.Profile from GET /api/v1/profile and GET /api/v1/users/{username}. */
 export interface Profile {
     account_id: string;
     username: string;
-    identity_status: "temporary" | "student" | "senior" | "parent" | "educator";
+    identity_status: IdentityStatus;
+    school_identity_verified: boolean;
+    identity_type: VerifiedIdentityType | null;
     display_name?: string;
     bio?: string;
     links: ProfileLink[];
@@ -24,13 +30,16 @@ interface ProfileInput {
     links: ProfileLink[];
 }
 
-/** Display labels for identity_status. "senior" is a former 特選錄取生:
- * the backend's annual maintenance moves `student` accounts there once
- * their student verification expires. */
-export const identityStatusLabels: Record<Profile["identity_status"], string> = {
-    temporary: "未驗證",
-    student: "本年度特選錄取生",
-    senior: "往年特選錄取生（學長姐）",
+/** School verification and identity category are shown as separate labels. */
+export const schoolIdentityVerificationLabels: Record<SchoolIdentityVerificationStatus, string> = {
+    unverified: "未驗證",
+    verified: "已驗證"
+};
+
+/** Identity category labels are independent of school verification status. */
+export const identityTypeLabels: Record<VerifiedIdentityType, string> = {
+    student: "應屆特選生",
+    senior: "歷屆特選生",
     parent: "特選生家長",
     educator: "師長／輔導老師"
 };
@@ -79,8 +88,7 @@ export function profileAvatarSrc(
     return `${API_BASE_URL}/api/v1/users/${encodeURIComponent(profile.username)}/avatar${query}`;
 }
 
-/** GET /api/v1/users/{username}. Currently requires a session (401 when
- * signed out); opening it to visitors is pending backend work. */
+/** GET /api/v1/users/{username}. */
 export function getPublicProfile(username: string, options?: { signal?: AbortSignal }) {
     return apiFetch<{ data: Profile }>(`/api/v1/users/${encodeURIComponent(username)}`, {
         signal: options?.signal
