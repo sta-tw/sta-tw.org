@@ -105,10 +105,8 @@ func (h *Handler) grafanaAuth(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication is required")
 		return
 	}
-	var isAdmin bool
-	if err := h.pool.QueryRow(r.Context(),
-		`SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role = 'admin')`,
-		session.Session.Account.ID).Scan(&isAdmin); err != nil {
+	isAdmin, err := h.hasAdminRole(r.Context(), session.Session.Account.ID)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 		return
 	}
@@ -145,10 +143,8 @@ func (h *Handler) requireAdmin(w http.ResponseWriter, r *http.Request) (auth.Req
 		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication is required")
 		return auth.RequestSession{}, false
 	}
-	var isAdmin bool
-	if err := h.pool.QueryRow(r.Context(),
-		`SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role = 'admin')`,
-		session.Session.Account.ID).Scan(&isAdmin); err != nil {
+	isAdmin, err := h.hasAdminRole(r.Context(), session.Session.Account.ID)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 		return auth.RequestSession{}, false
 	}

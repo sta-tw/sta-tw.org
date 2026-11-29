@@ -46,4 +46,13 @@ func TestPreviewMaintenanceSetting(t *testing.T) {
 	if err != nil || !enabled {
 		t.Fatalf("stored true = %v, err=%v", enabled, err)
 	}
+
+	accountID := dbtest.InsertAccount(t, ctx, pool, "preview-gate-user")
+	if isAdmin, err := h.hasAdminRole(ctx, accountID); err != nil || isAdmin {
+		t.Fatalf("plain account admin = %v, err=%v", isAdmin, err)
+	}
+	adminID := dbtest.InsertAdmin(t, ctx, pool)
+	if isAdmin, err := h.hasAdminRole(ctx, adminID); err != nil || !isAdmin {
+		t.Fatalf("admin account admin = %v, err=%v", isAdmin, err)
+	}
 }

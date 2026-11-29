@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -88,9 +89,9 @@ func (h *Handler) setPreviewMaintenance(w http.ResponseWriter, r *http.Request) 
 // previewGate is Caddy's routing check for the preview host. The status
 // tells Caddy where to send the request; it never returns account data:
 //   - 200: maintenance off — serve the stable site, same as sta-tw.org;
-//   - 204: maintenance on and signed in — serve the preview frontend;
-//   - 401: maintenance on and not signed in — serve the maintenance page
-//     (login and static assets still go to the preview frontend).
+//   - 204: maintenance on and an admin is signed in — serve the preview;
+//   - 401 (not signed in) / 403 (signed in, not an admin): serve the
+//     maintenance page (login and static assets still reach the preview).
 func (h *Handler) previewGate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	enabled, _, _, err := h.previewMaintenanceEnabled(r.Context())
@@ -102,9 +103,27 @@ func (h *Handler) previewGate(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	if _, err := h.auth.Authenticate(r.Context(), r); err != nil {
+	session, err := h.auth.Authenticate(r.Context(), r)
+	if err != nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	isAdmin, err := h.hasAdminRole(r.Context(), session.Session.Account.ID)
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	if !isAdmin {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) hasAdminRole(ctx context.Context, accountID uuid.UUID) (bool, error) {
+	var isAdmin bool
+	err := h.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role = 'admin')`,
+		accountID).Scan(&isAdmin)
+	return isAdmin, err
 }
