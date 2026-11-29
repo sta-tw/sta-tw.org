@@ -40,12 +40,15 @@ import {
     WILLINGNESS_VALUES,
     willingnessLabels,
     type Application,
-    type ApplicationCorrection
+    type ApplicationCorrection,
+    type ApplicationInquiry,
+    type ApplicationResult
 } from "../../lib/api/applications";
 import { ApiError } from "../../lib/api/types";
 import { translateApplicationErrors } from "../../lib/application-errors";
 import { formatDateTime } from "../../lib/format";
 import { useAction, useResource } from "../../lib/use-resource";
+import ResultBoardDialog from "./result-board-dialog";
 
 const willingnessOptions = [...WILLINGNESS_VALUES].reverse().map((value) => ({
     value: String(value),
@@ -306,6 +309,8 @@ function RankedRow({
     const [correcting, setCorrecting] = useState(false);
     const [history, setHistory] = useState<ApplicationCorrection[] | null>(null);
     const remove = useDeleteApplication(application, onDeleted);
+    const outcome = useOutcome(application.id);
+    const result = outcome.state.status === "ready" ? outcome.state.data.result : null;
     const pendingCorrection = application.pending_correction === true;
     const needsHistory = correcting || pendingCorrection;
 
@@ -355,6 +360,12 @@ function RankedRow({
                         <ProgramName application={application} />
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-sans text-sm text-copy-muted">
                             <span>准考證末四碼 {application.candidate_number_last4}</span>
+                            {result && (
+                                <>
+                                    <span aria-hidden>·</span>
+                                    <ResultBoardDialog application={application} />
+                                </>
+                            )}
                             {pendingCorrection && (
                                 <span className={twMerge(pillClass, "py-0.5 text-xs")}>
                                     更正申請審核中
@@ -374,8 +385,13 @@ function RankedRow({
                         )}
                     </div>
                 </div>
-                <div className="flex w-full items-center justify-end gap-2 sm:w-auto sm:shrink-0">
-                    <WillingnessControl applicationID={application.id} />
+                <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto sm:shrink-0 sm:flex-nowrap">
+                    {result && <ResultSummary result={result} />}
+                    <WillingnessControl
+                        applicationID={application.id}
+                        state={outcome.state}
+                        setData={outcome.setData}
+                    />
                     {!pendingCorrection && (
                         <Button
                             type="button"
@@ -619,26 +635,81 @@ const notFoundAs =
         throw cause;
     };
 
-/** 報到意願 for one application; it can only be given once the official
- * list is out and the student is admitted or waitlisted. */
-function WillingnessControl({ applicationID }: { applicationID: string }) {
+type Outcome = {
+    result: ApplicationResult | null;
+    inquiries: ApplicationInquiry[];
+};
+
+/** The published result and willingness inquiries of one application;
+ * both are 404 until the official list is out. */
+function useOutcome(applicationID: string) {
     const load = useCallback(
-        async (signal: AbortSignal) => {
+        async (signal: AbortSignal): Promise<Outcome> => {
             const [result, inquiries] = await Promise.all([
                 getApplicationResult(applicationID, { signal }).then(
                     ({ data }) => data,
-                    notFoundAs(null)
+                    notFoundAs<ApplicationResult | null>(null)
                 ),
                 listApplicationInquiries(applicationID, { signal }).then(
                     ({ data }) => data,
-                    notFoundAs([])
+                    notFoundAs<ApplicationInquiry[]>([])
                 )
             ]);
             return { result, inquiries };
         },
         [applicationID]
     );
-    const { state, setData } = useResource(load);
+    return useResource(load);
+}
+
+/** 正取／備取 N with the reference probability below it (not for 正取). */
+function ResultSummary({ result }: { result: ApplicationResult }) {
+    const rank = result.official_rank;
+    const label =
+        result.result_status === "admitted"
+            ? `正取${rank !== undefined ? ` ${rank}` : ""}`
+            : result.result_status === "waitlisted"
+              ? `備取${rank !== undefined ? ` ${rank}` : ""}`
+              : result.result_status === "rejected"
+                ? "未錄取"
+                : "結果未明";
+    const tone =
+        result.result_status === "admitted"
+            ? "bg-accent-green"
+            : result.result_status === "waitlisted"
+              ? "bg-accent-yellow"
+              : "bg-ink/5";
+    return (
+        <div className="mr-auto flex shrink-0 flex-col items-start gap-1 sm:mr-0 sm:items-end">
+            <span
+                className={twMerge(
+                    "inline-flex h-8 items-center rounded-full px-3 font-sans text-sm font-medium text-ink",
+                    tone
+                )}
+            >
+                {label}
+            </span>
+            {result.result_status === "waitlisted" &&
+                result.reference_probability !== undefined && (
+                    <span className="font-sans text-xs text-copy-muted">
+                        上岸機率 {result.reference_probability.toFixed(1)}%
+                    </span>
+                )}
+        </div>
+    );
+}
+
+/** 報到意願 for one application; it can only be given once the official
+ * list is out and the student is admitted or waitlisted. */
+function WillingnessControl({
+    applicationID,
+    state,
+    setData
+}: {
+    applicationID: string;
+    state: ReturnType<typeof useOutcome>["state"];
+    setData: ReturnType<typeof useOutcome>["setData"];
+}) {
     const { pending, error, run } = useAction();
     const [saved, setSaved] = useState(false);
 
@@ -675,7 +746,7 @@ function WillingnessControl({ applicationID }: { applicationID: string }) {
     }
 
     return (
-        <div className="mr-auto flex min-w-0 flex-1 flex-col gap-1 sm:mr-0 sm:w-52 sm:flex-none">
+        <div className="order-last flex w-full flex-col gap-1 sm:order-none sm:w-52 sm:flex-none">
             <Select
                 aria-label="報到意願"
                 value={current === undefined ? "" : String(current)}

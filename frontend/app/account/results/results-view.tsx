@@ -1,9 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 import { useId, type ReactNode } from "react";
-import Button from "../../components/button";
 import { Resource } from "../../components/status";
 import { APPLICATION_BATCH_LIMIT, listApplications } from "../../lib/api/applications";
 import { useResource } from "../../lib/use-resource";
@@ -22,19 +19,6 @@ export default function ResultsView() {
         <AccountPage
             title="交叉查榜登記"
             description="登記你報考的校系與准考證號碼，放榜後就能交叉比對名次、填寫報到意願。"
-            actions={
-                <Button
-                    asChild
-                    variant="secondary"
-                    size="base"
-                    className="shrink-0 gap-2 self-center"
-                >
-                    <Link href="/account/results/lookup/">
-                        查看查榜結果
-                        <ArrowRight aria-hidden className="size-4" />
-                    </Link>
-                </Button>
-            }
         >
             <Resource
                 state={state}
