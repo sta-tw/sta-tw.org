@@ -25,7 +25,7 @@ type Repository interface {
 	PublicAccount(context.Context, string) (PublicAccount, error)
 	ListUserPublic(context.Context, uuid.UUID, uuid.UUID) ([]Portfolio, error)
 	GetAccess(context.Context, uuid.UUID) (Access, error)
-	SetLike(context.Context, uuid.UUID, uuid.UUID, bool) error
+	SetLike(context.Context, uuid.UUID, uuid.UUID, bool) (bool, error)
 	SetSaved(context.Context, uuid.UUID, uuid.UUID, bool) error
 	ListSaved(context.Context, uuid.UUID, bool) ([]Portfolio, error)
 	GetItemFile(context.Context, uuid.UUID) (ItemFile, error)
@@ -361,14 +361,18 @@ func (r *PostgresRepository) GetAccess(ctx context.Context, portfolioID uuid.UUI
 	return access, err
 }
 
-func (r *PostgresRepository) SetLike(ctx context.Context, accountID, portfolioID uuid.UUID, liked bool) error {
-	var err error
+// SetLike adds or removes a like and reports whether a new like row was
+// inserted (false for a repeated like or an unlike).
+func (r *PostgresRepository) SetLike(ctx context.Context, accountID, portfolioID uuid.UUID, liked bool) (bool, error) {
 	if liked {
-		_, err = r.pool.Exec(ctx, `INSERT INTO portfolio_likes (portfolio_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, portfolioID, accountID)
-	} else {
-		_, err = r.pool.Exec(ctx, `DELETE FROM portfolio_likes WHERE portfolio_id = $1 AND account_id = $2`, portfolioID, accountID)
+		tag, err := r.pool.Exec(ctx, `INSERT INTO portfolio_likes (portfolio_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, portfolioID, accountID)
+		if err != nil {
+			return false, mapError(err)
+		}
+		return tag.RowsAffected() == 1, nil
 	}
-	return mapError(err)
+	_, err := r.pool.Exec(ctx, `DELETE FROM portfolio_likes WHERE portfolio_id = $1 AND account_id = $2`, portfolioID, accountID)
+	return false, mapError(err)
 }
 
 func (r *PostgresRepository) SetSaved(ctx context.Context, accountID, portfolioID uuid.UUID, saved bool) error {

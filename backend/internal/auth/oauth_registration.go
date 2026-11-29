@@ -39,6 +39,7 @@ type oauthAccountData struct {
 	EmailCiphertext, EmailHash, SchoolCiphertext, SchoolHash []byte
 	PasswordHash                                             string
 	RoleVerified                                             bool
+	DiscordUserIDCiphertext                                  []byte
 	ChallengeHash, Payload                                   []byte
 	NonceHash                                                []byte
 	RegistrationExpires                                      time.Time
@@ -177,6 +178,11 @@ func (s *Service) registerOAuth(ctx context.Context, p oauthRegistration, input 
 		return Account{}, false, err
 	}
 	data := oauthAccountData{Provider: p.Provider, SubjectHashes: s.lookupHasher.Candidates(p.Subject), Username: username, EmailCiphertext: c, EmailHash: s.lookupHasher.Hash(contact), SchoolCiphertext: sc, SchoolHash: s.lookupHasher.Hash(school), PasswordHash: hash, RoleVerified: verified}
+	if p.Provider == "discord" {
+		if data.DiscordUserIDCiphertext, err = s.emailCipher.Seal(p.Subject); err != nil {
+			return Account{}, false, err
+		}
+	}
 	data.NonceHash = HashOpaqueToken(p.Nonce)
 	data.RegistrationExpires = time.Unix(p.Expires, 0)
 	if !verified {

@@ -28,6 +28,7 @@ import (
 	"sta-backend/internal/community"
 	"sta-backend/internal/config"
 	"sta-backend/internal/content"
+	"sta-backend/internal/contentviews"
 	"sta-backend/internal/db"
 	"sta-backend/internal/discordmail"
 	"sta-backend/internal/email"
@@ -131,6 +132,8 @@ func run(logger *slog.Logger) error {
 	var discoveryHandler *brochurediscovery.Handler
 	var ingestionService *ingestion.Service
 	var eventHub *events.Hub
+	var viewRecorder *contentviews.Recorder
+	var interactionNotifier *notifications.PostgresRepository
 	registrars := make([]httpapi.RouteRegistrar, 0, 2)
 	var readiness httpapi.ReadinessCheck
 	var readinessChecks []httpapi.NamedCheck
@@ -248,11 +251,7 @@ func run(logger *slog.Logger) error {
 			}
 		}
 		if providerConfigured(cfg.DiscordOAuth) {
-			botToken := cfg.DiscordOAuthBotToken
-			if botToken == "" && cfg.DiscordMailGuildID == "1349295394768556053" {
-				botToken = cfg.DiscordMailBotToken
-			}
-			authService.ConfigureDiscordOAuthBot(botToken)
+			authService.ConfigureDiscordOAuthBot(cfg.DiscordOAuthBot())
 			if err := authService.ConfigureOAuth("discord", auth.OAuthProviderSettings{
 				ClientID:     cfg.DiscordOAuth.ClientID,
 				ClientSecret: cfg.DiscordOAuth.ClientSecret,
@@ -513,10 +512,16 @@ func run(logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		discordDMEnabled := cfg.DiscordOAuthBot() != ""
 		authService.ConfigureEmailVerification(notificationRepository, cfg.PublicBaseURL)
 		if pg, ok := notificationRepository.(*notifications.PostgresRepository); ok {
 			pg.SetEventPublisher(eventHub)
+			pg.ConfigureDelivery(cfg.PublicBaseURL, discordDMEnabled)
 			contributionHandler.ConfigureEmailQueue(pg)
+			contentHandler.ConfigureNotifier(pg)
+			viewRecorder = contentviews.NewRecorder(databasePool, pg)
+			contentHandler.ConfigureViews(viewRecorder)
+			interactionNotifier = pg
 		}
 		notificationHandler, err := notifications.NewHandler(authService, notificationRepository)
 		if err != nil {
@@ -527,6 +532,7 @@ func run(logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		supportRepository.EnableDiscordDM(discordDMEnabled)
 		supportHandler, err := support.NewHandlerWithConfigAndScanner(authService, supportRepository, cfg.DiscordSupportWebhookSecret, cfg.SupportEmailWebhookSecret, cfg.LookupHMACKey, blobStore, fileScanner)
 		if err != nil {
 			return err
@@ -729,6 +735,12 @@ func run(logger *slog.Logger) error {
 			return err
 		}
 		portfoliosHandler.ConfigureDistributedLimiter(distributedLimiter)
+		if interactionNotifier != nil {
+			portfoliosHandler.ConfigureNotifier(interactionNotifier)
+		}
+		if viewRecorder != nil {
+			portfoliosHandler.ConfigureViews(viewRecorder)
+		}
 		registrars = append(registrars, portfoliosHandler.RegisterRoutes)
 
 		profileRepository, err := profile.NewPostgresRepository(databasePool)

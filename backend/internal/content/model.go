@@ -348,7 +348,7 @@ type Repository interface {
 	AdminGetExperienceRevision(context.Context, uuid.UUID) (AdminExperienceRevision, error)
 	GetExperience(context.Context, *uuid.UUID, uuid.UUID) (Experience, error)
 	ReviewExperience(context.Context, uuid.UUID, uuid.UUID, ReviewInput) (Experience, error)
-	SetReaction(ctx context.Context, targetType string, targetID, accountID uuid.UUID, emoji string) error
+	SetReaction(ctx context.Context, targetType string, targetID, accountID uuid.UUID, emoji string) (bool, error)
 	RemoveReaction(ctx context.Context, targetType string, targetID, accountID uuid.UUID, emoji string) error
 	IsAdmin(context.Context, uuid.UUID) (bool, error)
 	AdminListThreads(ctx context.Context, limit int, after pagination.Cursor) ([]AdminThread, string, error)

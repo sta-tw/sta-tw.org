@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"sta-backend/internal/auth"
 	"sta-backend/internal/content"
+	"sta-backend/internal/notifications"
 )
 
 type Handler struct {
@@ -253,7 +254,7 @@ func (h *Handler) putMyPrivacy(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	var item privacySettings
-	if err := decode(r, &item); err != nil || (item.ProfileVisibility != "public" && item.ProfileVisibility != "members") {
+	if err := decode(r, &item); err != nil || (item.ProfileVisibility != "public" && item.ProfileVisibility != "members" && item.ProfileVisibility != "private") {
 		writeError(w, 400, "invalid_privacy", "privacy settings are invalid")
 		return
 	}
@@ -299,6 +300,12 @@ func (h *Handler) allowPublicAccount(w http.ResponseWriter, r *http.Request, use
 		writeError(w, 500, "internal_error", "internal server error")
 		return publicAccount{}, false
 	}
+	if account.Visibility == "private" {
+		if session, err := h.auth.Authenticate(r.Context(), r); err != nil || session.Session.Account.ID != account.ID {
+			writeError(w, 404, "not_found", "account not found")
+			return publicAccount{}, false
+		}
+	}
 	if account.Visibility == "members" {
 		if _, err := h.auth.Authenticate(r.Context(), r); err != nil {
 			writeError(w, 401, "unauthorized", "sign in to view this profile")
@@ -314,11 +321,12 @@ func (h *Handler) resolveUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_segment", "profile URL is invalid")
 		return
 	}
+	var accountID uuid.UUID
 	var username, visibility string
-	err := h.pool.QueryRow(r.Context(), `SELECT a.username, COALESCE(p.profile_visibility,'public') FROM accounts a
+	err := h.pool.QueryRow(r.Context(), `SELECT a.id, a.username, COALESCE(p.profile_visibility,'public') FROM accounts a
 		JOIN account_profiles p ON p.account_id=a.id
 		WHERE a.account_status='active' AND lower(p.profile_slug)=lower($1)
-		LIMIT 1`, segment).Scan(&username, &visibility)
+		LIMIT 1`, segment).Scan(&accountID, &username, &visibility)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 404, "not_found", "account not found")
 		return
@@ -326,6 +334,12 @@ func (h *Handler) resolveUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, 500, "internal_error", "internal server error")
 		return
+	}
+	if visibility == "private" {
+		if session, err := h.auth.Authenticate(r.Context(), r); err != nil || session.Session.Account.ID != accountID {
+			writeError(w, 404, "not_found", "account not found")
+			return
+		}
 	}
 	if visibility == "members" {
 		if _, err := h.auth.Authenticate(r.Context(), r); err != nil {
@@ -738,9 +752,49 @@ func (h *Handler) unsaveExperience(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type notificationChannels struct {
+	Email   bool `json:"email"`
+	Discord bool `json:"discord"`
+}
+
 type notificationPreferences struct {
-	EmailEnabled bool            `json:"email_enabled"`
-	Kinds        map[string]bool `json:"kinds"`
+	Channels      notificationChannels `json:"channels"`
+	Kinds         map[string]bool      `json:"kinds"`
+	DiscordLinked bool                 `json:"discord_linked"`
+}
+
+type notificationPreferencesInput struct {
+	Channels *struct {
+		Email   *bool `json:"email"`
+		Discord *bool `json:"discord"`
+	} `json:"channels"`
+	Kinds map[string]bool `json:"kinds"`
+}
+
+func (h *Handler) loadNotificationPreferences(r *http.Request, accountID uuid.UUID) (notificationPreferences, error) {
+	defaults := notifications.DefaultPreferences()
+	item := notificationPreferences{
+		Channels: notificationChannels{Email: defaults.EmailEnabled, Discord: defaults.DiscordEnabled},
+	}
+	var emailEnabled, discordEnabled *bool
+	var kinds []byte
+	err := h.pool.QueryRow(r.Context(), `
+		SELECT np.email_enabled, np.discord_enabled, np.kinds,
+			EXISTS (SELECT 1 FROM account_discord_links l WHERE l.account_id = a.id)
+		FROM accounts a
+		LEFT JOIN notification_preferences np ON np.account_id = a.id
+		WHERE a.id = $1`, accountID).Scan(&emailEnabled, &discordEnabled, &kinds, &item.DiscordLinked)
+	if err != nil {
+		return notificationPreferences{}, err
+	}
+	if emailEnabled != nil {
+		item.Channels.Email = *emailEnabled
+	}
+	if discordEnabled != nil {
+		item.Channels.Discord = *discordEnabled
+	}
+	item.Kinds = notifications.DecodeStoredKinds(kinds)
+	return item, nil
 }
 
 func (h *Handler) getNotificationPreferences(w http.ResponseWriter, r *http.Request) {
@@ -748,18 +802,10 @@ func (h *Handler) getNotificationPreferences(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	item := notificationPreferences{EmailEnabled: true, Kinds: map[string]bool{}}
-	var kinds []byte
-	err := h.pool.QueryRow(r.Context(), `SELECT email_enabled,kinds FROM notification_preferences WHERE account_id=$1`, session.Session.Account.ID).Scan(&item.EmailEnabled, &kinds)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	item, err := h.loadNotificationPreferences(r, session.Session.Account.ID)
+	if err != nil {
 		writeError(w, 500, "internal_error", "internal server error")
 		return
-	}
-	if len(kinds) > 0 {
-		_ = json.Unmarshal(kinds, &item.Kinds)
-	}
-	if item.Kinds == nil {
-		item.Kinds = map[string]bool{}
 	}
 	writeJSON(w, 200, map[string]any{"data": item})
 }
@@ -770,23 +816,43 @@ func (h *Handler) putNotificationPreferences(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	var item notificationPreferences
-	if err := decode(r, &item); err != nil || item.Kinds == nil || len(item.Kinds) > 100 {
+	var input notificationPreferencesInput
+	if err := decode(r, &input); err != nil || input.Channels == nil || input.Channels.Email == nil || input.Channels.Discord == nil {
 		writeError(w, 400, "invalid_preferences", "notification preferences are invalid")
 		return
 	}
-	for key := range item.Kinds {
-		if strings.TrimSpace(key) == "" || len(key) > 80 {
-			writeError(w, 400, "invalid_preferences", "notification preferences are invalid")
+	if input.Kinds == nil {
+		input.Kinds = map[string]bool{}
+	}
+	if err := notifications.ValidateKinds(input.Kinds); err != nil {
+		writeError(w, 400, "invalid_preferences", "notification preferences are invalid")
+		return
+	}
+	accountID := session.Session.Account.ID
+	if *input.Channels.Discord {
+		var linked bool
+		if err := h.pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM account_discord_links WHERE account_id=$1)`, accountID).Scan(&linked); err != nil {
+			writeError(w, 500, "internal_error", "internal server error")
+			return
+		}
+		if !linked {
+			writeError(w, 400, "discord_not_linked", "link Discord before enabling Discord notifications")
 			return
 		}
 	}
-	blob, err := json.Marshal(item.Kinds)
+	blob, err := json.Marshal(notifications.MergeKinds(input.Kinds))
 	if err != nil {
 		writeError(w, 400, "invalid_preferences", "notification preferences are invalid")
 		return
 	}
-	_, err = h.pool.Exec(r.Context(), `INSERT INTO notification_preferences(account_id,email_enabled,kinds) VALUES($1,$2,$3::jsonb) ON CONFLICT(account_id) DO UPDATE SET email_enabled=EXCLUDED.email_enabled,kinds=EXCLUDED.kinds`, session.Session.Account.ID, item.EmailEnabled, string(blob))
+	_, err = h.pool.Exec(r.Context(), `INSERT INTO notification_preferences(account_id,email_enabled,discord_enabled,kinds) VALUES($1,$2,$3,$4::jsonb)
+		ON CONFLICT(account_id) DO UPDATE SET email_enabled=EXCLUDED.email_enabled,discord_enabled=EXCLUDED.discord_enabled,kinds=EXCLUDED.kinds`,
+		accountID, *input.Channels.Email, *input.Channels.Discord, string(blob))
+	if err != nil {
+		writeError(w, 500, "internal_error", "internal server error")
+		return
+	}
+	item, err := h.loadNotificationPreferences(r, accountID)
 	if err != nil {
 		writeError(w, 500, "internal_error", "internal server error")
 		return
@@ -799,7 +865,9 @@ func (h *Handler) listIdentities(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := h.pool.Query(r.Context(), `SELECT provider,created_at FROM oauth_identities WHERE account_id=$1 ORDER BY created_at,provider`, session.Session.Account.ID)
+	rows, err := h.pool.Query(r.Context(), `SELECT o.provider, o.created_at,
+		o.provider = 'discord' AND NOT EXISTS (SELECT 1 FROM account_discord_links l WHERE l.account_id = o.account_id)
+		FROM oauth_identities o WHERE o.account_id=$1 ORDER BY o.created_at, o.provider`, session.Session.Account.ID)
 	if err != nil {
 		writeError(w, 500, "internal_error", "internal server error")
 		return
@@ -809,11 +877,12 @@ func (h *Handler) listIdentities(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var provider string
 		var linkedAt any
-		if err := rows.Scan(&provider, &linkedAt); err != nil {
+		var needsRebind bool
+		if err := rows.Scan(&provider, &linkedAt, &needsRebind); err != nil {
 			writeError(w, 500, "internal_error", "internal server error")
 			return
 		}
-		items = append(items, map[string]any{"provider": provider, "linked_at": linkedAt})
+		items = append(items, map[string]any{"provider": provider, "linked_at": linkedAt, "needs_rebind": needsRebind})
 	}
 	if rows.Err() != nil {
 		writeError(w, 500, "internal_error", "internal server error")

@@ -77,6 +77,9 @@ func eraseAccount(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, reason 
 		{"notifications.deleted", `DELETE FROM notifications WHERE account_id = $1`},
 		{"email_outbox.deleted", `DELETE FROM email_outbox WHERE account_id = $1`},
 		{"telegram_account_links.deleted", `DELETE FROM telegram_account_links WHERE account_id = $1`},
+		{"account_discord_links.deleted", `DELETE FROM account_discord_links WHERE account_id = $1`},
+		{"discord_dm_outbox.deleted", `DELETE FROM discord_dm_outbox WHERE account_id = $1`},
+		{"content_views.deleted", `DELETE FROM content_views WHERE viewer_account_id = $1`},
 		// verification_requests cascades to documents + email challenges.
 		{"verification_requests.deleted", `DELETE FROM verification_requests WHERE account_id = $1`},
 		{"student_verifications.deleted", `DELETE FROM student_verifications WHERE account_id = $1`},

@@ -50,6 +50,14 @@ func (s *PostgresStore) CreateOAuthAccount(ctx context.Context, data oauthAccoun
 	if err != nil {
 		return Account{}, mapStoreError(err)
 	}
+	if data.Provider == "discord" && len(data.DiscordUserIDCiphertext) > 0 {
+		if _, err = tx.Exec(ctx, `DELETE FROM account_discord_links WHERE discord_user_id_hash = $1`, data.SubjectHashes[0]); err != nil {
+			return Account{}, err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO account_discord_links (account_id,discord_user_id_ciphertext,discord_user_id_hash) VALUES ($1,$2,$3)`, a.ID, data.DiscordUserIDCiphertext, data.SubjectHashes[0]); err != nil {
+			return Account{}, mapStoreError(err)
+		}
+	}
 	if data.RoleVerified {
 		_, err = tx.Exec(ctx, `INSERT INTO oauth_registration_verifications (account_id,provider,guild_id,role_id) VALUES ($1,'discord',$2,$3)`, a.ID, discordGuild, discordRole)
 		if err != nil {

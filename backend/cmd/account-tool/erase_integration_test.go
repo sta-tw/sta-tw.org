@@ -144,3 +144,20 @@ func assertCount(t *testing.T, ctx context.Context, pool *pgxpool.Pool, want int
 		t.Fatalf("count = %d, want %d (%s)", n, want, sql)
 	}
 }
+
+func TestEraseAccountRemovesDiscordLinksAndViews(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := context.Background()
+	id := dbtest.InsertAccount(t, ctx, pool, "")
+	mustExec(t, ctx, pool, `INSERT INTO oauth_identities (account_id, provider, provider_subject_hash) VALUES ($1, 'discord', $2)`, id, []byte("d-"+id.String()))
+	mustExec(t, ctx, pool, `INSERT INTO account_discord_links (account_id, discord_user_id_ciphertext, discord_user_id_hash) VALUES ($1, 'c', $2)`, id, []byte("h-"+id.String()))
+	mustExec(t, ctx, pool, `INSERT INTO discord_dm_outbox (account_id, kind, dedup_key, payload_ciphertext) VALUES ($1, 'support', 'k', 'p')`, id)
+	mustExec(t, ctx, pool, `INSERT INTO content_views (target_type, target_id, viewer_account_id, viewer_ip_hash) VALUES ('experience', gen_random_uuid(), $1, 'ip')`, id)
+
+	if _, err := eraseAccount(ctx, pool, id, "gdpr test", true); err != nil {
+		t.Fatalf("erase: %v", err)
+	}
+	assertCount(t, ctx, pool, 0, `SELECT count(*) FROM account_discord_links WHERE account_id = $1`, id)
+	assertCount(t, ctx, pool, 0, `SELECT count(*) FROM discord_dm_outbox WHERE account_id = $1`, id)
+	assertCount(t, ctx, pool, 0, `SELECT count(*) FROM content_views WHERE viewer_account_id = $1`, id)
+}

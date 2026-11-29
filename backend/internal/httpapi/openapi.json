@@ -268,6 +268,10 @@
           "body": {
             "type": "string"
           },
+          "link": {
+            "type": "string",
+            "description": "same-site relative path; omitted when none"
+          },
           "read_at": {
             "type": "string",
             "format": "date-time"
@@ -275,6 +279,127 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "NotificationChannels": {
+        "type": "object",
+        "required": [
+          "email",
+          "discord"
+        ],
+        "properties": {
+          "email": {
+            "type": "boolean"
+          },
+          "discord": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NotificationKinds": {
+        "type": "object",
+        "description": "Every kind is present in responses (missing ones use defaults). Unknown keys in a PUT are rejected with invalid_preferences.",
+        "properties": {
+          "verification_open": {
+            "type": "boolean"
+          },
+          "saved_program_schedule": {
+            "type": "boolean"
+          },
+          "willingness": {
+            "type": "boolean"
+          },
+          "support": {
+            "type": "boolean"
+          },
+          "portfolio_views": {
+            "type": "boolean"
+          },
+          "portfolio_likes": {
+            "type": "boolean"
+          },
+          "experience_views": {
+            "type": "boolean"
+          },
+          "experience_reactions": {
+            "type": "boolean"
+          },
+          "forum_replies": {
+            "type": "boolean"
+          },
+          "forum_mentions": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NotificationPreferences": {
+        "type": "object",
+        "required": [
+          "channels",
+          "kinds",
+          "discord_linked"
+        ],
+        "properties": {
+          "channels": {
+            "$ref": "#/components/schemas/NotificationChannels"
+          },
+          "kinds": {
+            "$ref": "#/components/schemas/NotificationKinds"
+          },
+          "discord_linked": {
+            "type": "boolean",
+            "readOnly": true
+          }
+        }
+      },
+      "OAuthIdentity": {
+        "type": "object",
+        "required": [
+          "provider",
+          "linked_at",
+          "needs_rebind"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "google",
+              "discord"
+            ]
+          },
+          "linked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "needs_rebind": {
+            "type": "boolean",
+            "description": "Discord bound before the user ID was stored; rebind to enable DMs and role verification"
+          }
+        }
+      },
+      "PrivacySettings": {
+        "type": "object",
+        "required": [
+          "profile_visibility",
+          "show_articles",
+          "show_portfolio"
+        ],
+        "properties": {
+          "profile_visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "members",
+              "private"
+            ]
+          },
+          "show_articles": {
+            "type": "boolean"
+          },
+          "show_portfolio": {
+            "type": "boolean"
           }
         }
       },
@@ -13151,7 +13276,7 @@
     "/api/v1/auth/identities": {
       "get": {
         "operationId": "get_api_v1_auth_identities",
-        "summary": "Get auth identities",
+        "summary": "List linked OAuth identities",
         "tags": [
           "auth"
         ],
@@ -13169,7 +13294,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OAuthIdentity"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -15820,6 +15956,58 @@
         }
       }
     },
+    "/api/v1/experiences/{experienceID}/views": {
+      "post": {
+        "operationId": "post_api_v1_experiences_experienceID_views",
+        "summary": "Count one view of a published article (no CSRF; 60/min per IP; 404 when not visible)",
+        "tags": [
+          "experiences"
+        ],
+        "parameters": [
+          {
+            "name": "experienceID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/external/ai-system/brochures": {
       "post": {
         "operationId": "post_api_v1_external_ai_system_brochures",
@@ -17973,7 +18161,7 @@
     "/api/v1/notifications/preferences": {
       "get": {
         "operationId": "get_api_v1_notifications_preferences",
-        "summary": "Get notifications preferences",
+        "summary": "Get notification channels and per-kind switches",
         "tags": [
           "notifications"
         ],
@@ -17991,7 +18179,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/NotificationPreferences"
+                    }
+                  }
                 }
               }
             }
@@ -18010,7 +18206,7 @@
       },
       "put": {
         "operationId": "put_api_v1_notifications_preferences",
-        "summary": "Replace notifications preferences",
+        "summary": "Replace notification preferences (400 invalid_preferences, 400 discord_not_linked)",
         "tags": [
           "notifications"
         ],
@@ -18027,7 +18223,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "type": "object",
+                "required": [
+                  "channels"
+                ],
+                "properties": {
+                  "channels": {
+                    "$ref": "#/components/schemas/NotificationChannels"
+                  },
+                  "kinds": {
+                    "$ref": "#/components/schemas/NotificationKinds"
+                  }
+                }
               }
             }
           }
@@ -18038,7 +18245,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/NotificationPreferences"
+                    }
+                  }
                 }
               }
             }
@@ -19201,6 +19416,58 @@
         }
       }
     },
+    "/api/v1/portfolios/{portfolioID}/views": {
+      "post": {
+        "operationId": "post_api_v1_portfolios_portfolioID_views",
+        "summary": "Count one view of an approved exchange/public portfolio (no CSRF; 60/min per IP; 404 when not visible)",
+        "tags": [
+          "portfolios"
+        ],
+        "parameters": [
+          {
+            "name": "portfolioID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/profile": {
       "get": {
         "operationId": "get_api_v1_profile",
@@ -19552,7 +19819,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PrivacySettings"
+                    }
+                  }
                 }
               }
             }
@@ -19571,7 +19846,7 @@
       },
       "put": {
         "operationId": "put_api_v1_profile_privacy",
-        "summary": "Replace profile privacy",
+        "summary": "Replace profile privacy (private = owner only, not mentionable)",
         "tags": [
           "profile"
         ],
@@ -19588,7 +19863,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "$ref": "#/components/schemas/PrivacySettings"
               }
             }
           }
@@ -19599,7 +19874,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PrivacySettings"
+                    }
+                  }
                 }
               }
             }

@@ -86,7 +86,29 @@ SCHEMAS: dict[str, dict] = {
     },
     "Notification": {"type": "object", "required": ["id", "kind", "title", "body", "created_at"],
                      "properties": {"id": UUID, "kind": STR, "title": STR, "body": STR,
+                                    "link": {"type": "string", "description": "same-site relative path; omitted when none"},
                                     "read_at": DT, "created_at": DT}},
+    "NotificationChannels": {"type": "object", "required": ["email", "discord"],
+                             "properties": {"email": BOOL, "discord": BOOL}},
+    "NotificationKinds": {
+        "type": "object",
+        "description": "Every kind is present in responses (missing ones use defaults). Unknown keys in a PUT are rejected with invalid_preferences.",
+        "properties": {k: BOOL for k in (
+            "verification_open", "saved_program_schedule", "willingness", "support",
+            "portfolio_views", "portfolio_likes", "experience_views", "experience_reactions",
+            "forum_replies", "forum_mentions")},
+        "additionalProperties": False},
+    "NotificationPreferences": {"type": "object", "required": ["channels", "kinds", "discord_linked"],
+                                "properties": {"channels": REF("NotificationChannels"),
+                                               "kinds": REF("NotificationKinds"),
+                                               "discord_linked": {"type": "boolean", "readOnly": True}}},
+    "OAuthIdentity": {"type": "object", "required": ["provider", "linked_at", "needs_rebind"],
+                      "properties": {"provider": {"type": "string", "enum": ["google", "discord"]},
+                                     "linked_at": DT,
+                                     "needs_rebind": {"type": "boolean", "description": "Discord bound before the user ID was stored; rebind to enable DMs and role verification"}}},
+    "PrivacySettings": {"type": "object", "required": ["profile_visibility", "show_articles", "show_portfolio"],
+                        "properties": {"profile_visibility": {"type": "string", "enum": ["public", "members", "private"]},
+                                       "show_articles": BOOL, "show_portfolio": BOOL}},
     "ProfileLink": {"type": "object", "required": ["label", "url"],
                     "properties": {"label": STR, "url": {"type": "string", "format": "uri"}}},
     "Profile": {"type": "object", "required": ["account_id", "username", "identity_status", "links", "has_avatar"],
@@ -466,6 +488,27 @@ ROUTES: dict[tuple[str, str], dict] = {
     ("get", "/api/v1/notifications/unread-count"): {"response": S(unread=INT)},
     ("post", "/api/v1/notifications/read-all"): {"response": S(marked_read=INT)},
     ("post", "/api/v1/notifications/{notificationID}/read"): {"status": "204"},
+
+    # ---- notification preferences / identities / views ------------
+    ("get", "/api/v1/notifications/preferences"): {
+        "summary": "Get notification channels and per-kind switches",
+        "response": data(REF("NotificationPreferences"))},
+    ("put", "/api/v1/notifications/preferences"): {
+        "summary": "Replace notification preferences (400 invalid_preferences, 400 discord_not_linked)",
+        "request": {"type": "object", "required": ["channels"],
+                    "properties": {"channels": REF("NotificationChannels"), "kinds": REF("NotificationKinds")}},
+        "response": data(REF("NotificationPreferences"))},
+    ("get", "/api/v1/auth/identities"): {"summary": "List linked OAuth identities",
+                                         "response": data(ARR(REF("OAuthIdentity")))},
+    ("get", "/api/v1/profile/privacy"): {"response": data(REF("PrivacySettings"))},
+    ("put", "/api/v1/profile/privacy"): {"summary": "Replace profile privacy (private = owner only, not mentionable)",
+                                         "request": REF("PrivacySettings"), "response": data(REF("PrivacySettings"))},
+    ("post", "/api/v1/experiences/{experienceID}/views"): {
+        "summary": "Count one view of a published article (no CSRF; 60/min per IP; 404 when not visible)",
+        "status": "204"},
+    ("post", "/api/v1/portfolios/{portfolioID}/views"): {
+        "summary": "Count one view of an approved exchange/public portfolio (no CSRF; 60/min per IP; 404 when not visible)",
+        "status": "204"},
 
     # ---- profile -----------------------------------------------
     ("get", "/api/v1/profile"): {"response": data(REF("Profile"))},
@@ -879,6 +922,9 @@ def security_for(method: str, path: str) -> list[dict]:
         return []
     if path in _PUBLIC_AUTH:
         return []
+    if method == "post" and path.endswith("/views"):
+        # Optional session, no CSRF: anonymous viewers are counted by IP.
+        return [{}, {"sessionCookie": []}, {"bearer": []}]
     if "/api/v1/admin/" in path:
         cookie = {"sessionCookie": [], "adminMFA": []}
         token = {"bearer": [], "adminMFA": []}

@@ -26,9 +26,12 @@ type Handler struct {
 	revisionLimiter    *security.FixedWindowLimiter
 	reactionLimiter    *security.FixedWindowLimiter
 	thumbnailLimiter   *security.FixedWindowLimiter
+	viewLimiter        *security.FixedWindowLimiter
 	distributedLimiter security.DistributedLimiter
 	blobStore          storage.BlobStore
 	scanner            storage.Scanner
+	notifier           Notifier
+	views              ViewRecorder
 }
 
 func NewHandler(authService *auth.Service, repository Repository) (*Handler, error) {
@@ -47,6 +50,7 @@ func NewHandler(authService *auth.Service, repository Repository) (*Handler, err
 		revisionLimiter:   security.NewFixedWindowLimiter(10, time.Minute, 10000),
 		reactionLimiter:   security.NewFixedWindowLimiter(60, time.Minute, 10000),
 		thumbnailLimiter:  security.NewFixedWindowLimiter(10, time.Minute, 10000),
+		viewLimiter:       security.NewFixedWindowLimiter(viewsPerMinute, time.Minute, 10000),
 	}, nil
 }
 
@@ -79,6 +83,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/experiences/thumbnails", h.uploadThumbnail)
 	mux.HandleFunc("GET /api/v1/experience-thumbnails/{thumbnailID}", h.getThumbnail)
 	mux.HandleFunc("POST /api/v1/experiences/{experienceID}/revisions", h.createRevision)
+	mux.HandleFunc("POST /api/v1/experiences/{experienceID}/views", h.recordExperienceView)
 	mux.HandleFunc("POST /api/v1/experience-revisions/{revisionID}/submit", h.submitRevision)
 	mux.HandleFunc("POST /api/v1/experiences/{experienceID}/unpublish", h.unpublishExperience)
 	mux.HandleFunc("GET /api/v1/admin/experience-revisions", h.adminListExperienceRevisions)
@@ -204,6 +209,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request) {
 		h.writeRepositoryError(w, err)
 		return
 	}
+	h.notifyForumPost(r, session.Session.Account, thread.ID, post.ID, thread.Title+"\n"+post.Body, post.Body, false)
 	writeContentJSON(w, http.StatusCreated, map[string]any{"thread": thread, "first_post": post})
 }
 
@@ -233,6 +239,7 @@ func (h *Handler) createPost(w http.ResponseWriter, r *http.Request) {
 		h.writeRepositoryError(w, err)
 		return
 	}
+	h.notifyForumPost(r, session.Session.Account, threadID, post.ID, post.Body, post.Body, true)
 	writeContentJSON(w, http.StatusCreated, map[string]any{"data": post})
 }
 
@@ -790,8 +797,9 @@ func (h *Handler) reactionOp(w http.ResponseWriter, r *http.Request, targetType,
 		writeContentError(w, http.StatusBadRequest, "invalid_reaction", "reaction is invalid")
 		return
 	}
+	inserted := false
 	if add {
-		err = h.repository.SetReaction(r.Context(), targetType, targetID, session.Session.Account.ID, emoji)
+		inserted, err = h.repository.SetReaction(r.Context(), targetType, targetID, session.Session.Account.ID, emoji)
 	} else {
 		err = h.repository.RemoveReaction(r.Context(), targetType, targetID, session.Session.Account.ID, emoji)
 	}
@@ -802,6 +810,9 @@ func (h *Handler) reactionOp(w http.ResponseWriter, r *http.Request, targetType,
 	if err != nil {
 		h.writeRepositoryError(w, err)
 		return
+	}
+	if inserted && targetType == ReactionTargetExperience {
+		h.notifyExperienceReaction(r, session.Session.Account, targetID)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

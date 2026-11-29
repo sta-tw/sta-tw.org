@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"sta-backend/internal/auth"
+	"sta-backend/internal/notifications"
 )
 
 type PostgresRepository struct {
@@ -21,11 +22,16 @@ type PostgresRepository struct {
 	lookupKey     []byte
 	supportEmail  string
 	publicBaseURL string
+	notifier      *notifications.Dispatcher
 }
 
 func NewPostgresRepository(pool *pgxpool.Pool, cipher *auth.FieldCipher, lookupKey []byte, supportEmail, publicBaseURL string) (*PostgresRepository, error) {
 	if pool == nil || cipher == nil {
 		return nil, errors.New("support repository dependencies are missing")
+	}
+	dispatcher, err := notifications.NewDispatcher(cipher, publicBaseURL)
+	if err != nil {
+		return nil, err
 	}
 	return &PostgresRepository{
 		pool:          pool,
@@ -33,8 +39,13 @@ func NewPostgresRepository(pool *pgxpool.Pool, cipher *auth.FieldCipher, lookupK
 		lookupKey:     append([]byte(nil), lookupKey...),
 		supportEmail:  strings.TrimSpace(supportEmail),
 		publicBaseURL: strings.TrimRight(strings.TrimSpace(publicBaseURL), "/"),
+		notifier:      dispatcher,
 	}, nil
 }
+
+// EnableDiscordDM lets account-holder support notices also queue a Discord
+// direct message when the recipient enabled that channel.
+func (r *PostgresRepository) EnableDiscordDM(enabled bool) { r.notifier.EnableDiscordDM(enabled) }
 
 func (r *PostgresRepository) CreateTicket(ctx context.Context, accountID uuid.UUID, input CreateTicketInput) (TicketDetail, error) {
 	return r.CreateTicketWithAttachments(ctx, accountID, input, nil)
@@ -1024,54 +1035,18 @@ func (r *PostgresRepository) enqueueOfficialEmailTx(ctx context.Context, tx pgx.
 }
 
 func (r *PostgresRepository) enqueueUserNoticeTx(ctx context.Context, tx pgx.Tx, ticket Ticket, suffix, title, body string, accountID *uuid.UUID) error {
+	dedupKey := "support:" + ticket.ID.String() + ":" + suffix
+	if accountID != nil {
+		// Account holders follow their notification preferences (in-app, email,
+		// Discord DM), written inside this transaction; SSE fires on commit.
+		_, err := r.notifier.Notify(ctx, tx, *accountID, notifications.KindSupport, dedupKey, title, body, "/support/tickets/"+ticket.ID.String())
+		return err
+	}
 	var recipient []byte
-	emailEnabled := true
-	if accountID != nil {
-		var kindEnabled bool
-		err := tx.QueryRow(ctx, `
-			SELECT COALESCE(kinds -> 'support' <> 'false'::jsonb, TRUE), email_enabled
-			FROM notification_preferences WHERE account_id = $1
-		`, *accountID).Scan(&kindEnabled, &emailEnabled)
-		if errors.Is(err, pgx.ErrNoRows) {
-			kindEnabled = true
-			emailEnabled = true
-		} else if err != nil {
-			return err
-		}
-		if !kindEnabled {
-			return nil
-		}
-		if err := tx.QueryRow(ctx, `SELECT email_ciphertext FROM accounts WHERE id = $1 AND account_status = 'active'`, *accountID).Scan(&recipient); err != nil {
-			return err
-		}
-	} else {
-		var stored []byte
-		if err := tx.QueryRow(ctx, `SELECT requester_email_ciphertext FROM support_tickets WHERE id = $1`, ticket.ID).Scan(&stored); err != nil {
-			return err
-		}
-		recipient = stored
+	if err := tx.QueryRow(ctx, `SELECT requester_email_ciphertext FROM support_tickets WHERE id = $1`, ticket.ID).Scan(&recipient); err != nil {
+		return err
 	}
-	if accountID != nil {
-		titleCiphertext, err := r.cipher.Seal(title)
-		if err != nil {
-			return err
-		}
-		bodyCiphertext, err := r.cipher.Seal(body)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO notifications (account_id, kind, dedup_key, title_ciphertext, body_ciphertext)
-			VALUES ($1, 'support', $2, $3, $4)
-			ON CONFLICT (account_id, dedup_key) DO NOTHING
-		`, *accountID, "support:"+ticket.ID.String()+":"+suffix, titleCiphertext, bodyCiphertext); err != nil {
-			return err
-		}
-		if !emailEnabled {
-			return nil
-		}
-	}
-	return enqueueEmailTx(ctx, tx, r.cipher, accountID, recipient, "support:"+ticket.ID.String()+":"+suffix, title, body+"\n\n查看連結："+r.ticketURL(ticket.ID))
+	return enqueueEmailTx(ctx, tx, r.cipher, nil, recipient, dedupKey, title, body+"\n\n查看連結："+r.ticketURL(ticket.ID))
 }
 
 func enqueueEmailTx(ctx context.Context, tx pgx.Tx, cipher *auth.FieldCipher, accountID *uuid.UUID, recipientCiphertext []byte, dedupKey, subject, body string) error {

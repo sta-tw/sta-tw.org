@@ -92,6 +92,9 @@ func (r *PostgresRepository) CanViewPublic(ctx context.Context, username string,
 	if err != nil {
 		return err
 	}
+	if visibility == "private" && (viewer == nil || *viewer != accountID) {
+		return ErrNotFound
+	}
 	if visibility == "members" && (viewer == nil || *viewer != accountID) {
 		return ErrForbidden
 	}

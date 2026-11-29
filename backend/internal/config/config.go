@@ -502,3 +502,20 @@ func validateOrigins(environment string, origins []string) error {
 	}
 	return nil
 }
+
+// staDiscordGuildID is the community guild whose bot also serves Discord
+// OAuth role checks when no dedicated OAuth bot token is configured.
+const staDiscordGuildID = "1349295394768556053"
+
+// DiscordOAuthBot returns the bot token used for Discord role checks after
+// OAuth and for direct-message notifications: STA_DISCORD_OAUTH_BOT_TOKEN, or
+// the mail bot when that bot belongs to the STA guild.
+func (c Config) DiscordOAuthBot() string {
+	if c.DiscordOAuthBotToken != "" {
+		return c.DiscordOAuthBotToken
+	}
+	if c.DiscordMailGuildID == staDiscordGuildID {
+		return c.DiscordMailBotToken
+	}
+	return ""
+}

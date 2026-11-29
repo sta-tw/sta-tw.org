@@ -23,16 +23,38 @@ type eventPublisher interface {
 }
 
 type PostgresRepository struct {
-	pool      *pgxpool.Pool
-	cipher    *auth.FieldCipher
-	publisher eventPublisher
+	pool       *pgxpool.Pool
+	cipher     *auth.FieldCipher
+	publisher  eventPublisher
+	dispatcher *Dispatcher
 }
 
 func NewPostgresRepository(pool *pgxpool.Pool, cipher *auth.FieldCipher) (*PostgresRepository, error) {
 	if pool == nil || cipher == nil {
 		return nil, errors.New("notification repository dependencies are missing")
 	}
-	return &PostgresRepository{pool: pool, cipher: cipher}, nil
+	dispatcher, err := NewDispatcher(cipher, "")
+	if err != nil {
+		return nil, err
+	}
+	return &PostgresRepository{pool: pool, cipher: cipher, dispatcher: dispatcher}, nil
+}
+
+// ConfigureDelivery sets the public base URL used for links in email and
+// Discord messages, and whether the Discord DM channel is available.
+func (r *PostgresRepository) ConfigureDelivery(publicBaseURL string, discordDM bool) {
+	dispatcher, err := NewDispatcher(r.cipher, publicBaseURL)
+	if err != nil {
+		return
+	}
+	dispatcher.EnableDiscordDM(discordDM)
+	r.dispatcher = dispatcher
+}
+
+// Notify delivers a preference-controlled notification (in-app, email and
+// Discord DM according to the recipient's settings).
+func (r *PostgresRepository) Notify(ctx context.Context, accountID uuid.UUID, kind, dedupKey, title, body, link string) (bool, error) {
+	return r.dispatcher.Notify(ctx, r.pool, accountID, kind, dedupKey, title, body, link)
 }
 
 // SetEventPublisher wires an SSE hub so CreateInApp emits a live event.
@@ -119,32 +141,38 @@ func (r *PostgresRepository) EnqueueEmailForAccountWithMaxAttempts(ctx context.C
 }
 
 func (r *PostgresRepository) inAppKindEnabled(ctx context.Context, accountID uuid.UUID, kind string) (bool, error) {
-	var enabled bool
-	err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(kinds -> $2 <> 'false'::jsonb, TRUE)
-		FROM notification_preferences WHERE account_id = $1
-	`, accountID, kind).Scan(&enabled)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if !IsPreferenceKind(kind) {
 		return true, nil
 	}
-	return enabled, err
+	preferences, err := r.preferences(ctx, accountID)
+	if err != nil {
+		return false, err
+	}
+	return preferences.KindEnabled(kind), nil
 }
 
 func (r *PostgresRepository) notificationEmailEnabled(ctx context.Context, accountID uuid.UUID, kind string) (bool, error) {
 	// Only optional user-facing notification emails obey these settings. Account
 	// security and verification mail use separate kinds and remain deliverable.
-	if kind != "willingness" && kind != "support" {
+	if !IsPreferenceKind(kind) {
 		return true, nil
 	}
-	var enabled bool
-	err := r.pool.QueryRow(ctx, `
-		SELECT email_enabled AND COALESCE(kinds -> $2 <> 'false'::jsonb, TRUE)
-		FROM notification_preferences WHERE account_id = $1
-	`, accountID, kind).Scan(&enabled)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return true, nil
+	preferences, err := r.preferences(ctx, accountID)
+	if err != nil {
+		return false, err
 	}
-	return enabled, err
+	return preferences.EmailEnabled && preferences.KindEnabled(kind), nil
+}
+
+func (r *PostgresRepository) preferences(ctx context.Context, accountID uuid.UUID) (Preferences, error) {
+	state, err := loadDeliveryState(ctx, r.pool, accountID)
+	if err != nil {
+		return Preferences{}, err
+	}
+	if state.preferences.Kinds == nil {
+		return DefaultPreferences(), nil
+	}
+	return state.preferences, nil
 }
 
 func (r *PostgresRepository) EnqueueEmailTo(ctx context.Context, accountID uuid.UUID, recipientCiphertext []byte, dedupKey, subject, text, html string) error {
@@ -196,7 +224,7 @@ func (r *PostgresRepository) List(ctx context.Context, accountID uuid.UUID, limi
 		afterTime, afterID = &t, &id
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT id::text, kind, title_ciphertext, body_ciphertext, read_at, created_at
+		SELECT id::text, kind, title_ciphertext, body_ciphertext, link_ciphertext, read_at, created_at
 		FROM notifications
 		WHERE account_id = $1
 		  AND ($3::timestamptz IS NULL OR (created_at, id) < ($3::timestamptz, $4::uuid))
@@ -211,9 +239,14 @@ func (r *PostgresRepository) List(ctx context.Context, accountID uuid.UUID, limi
 	for rows.Next() {
 		var item Notification
 		var idText string
-		var titleCiphertext, bodyCiphertext []byte
-		if err := rows.Scan(&idText, &item.Kind, &titleCiphertext, &bodyCiphertext, &item.ReadAt, &item.CreatedAt); err != nil {
+		var titleCiphertext, bodyCiphertext, linkCiphertext []byte
+		if err := rows.Scan(&idText, &item.Kind, &titleCiphertext, &bodyCiphertext, &linkCiphertext, &item.ReadAt, &item.CreatedAt); err != nil {
 			return nil, "", err
+		}
+		if len(linkCiphertext) > 0 {
+			if item.Link, err = r.cipher.Open(linkCiphertext); err != nil {
+				return nil, "", err
+			}
 		}
 		item.ID, err = uuid.Parse(idText)
 		if err != nil {

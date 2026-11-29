@@ -70,7 +70,7 @@ func TestPortfoliosReviewLifecycle(t *testing.T) {
 		t.Fatalf("Browse normalized = %d, %v", len(found), err)
 	}
 
-	if err := repo.SetLike(ctx, viewer, portfolioID, true); err != nil {
+	if _, err := repo.SetLike(ctx, viewer, portfolioID, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.SetSaved(ctx, viewer, portfolioID, true); err != nil {

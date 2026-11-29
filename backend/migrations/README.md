@@ -58,6 +58,9 @@
 - `000099_portfolios_v2.sql`：備審 v2（每校系一份、多個具名 PDF、私人／交換／公開、審核事件、按讚與收藏）；舊 `portfolio_*` 表不變。
 - `000100_application_corrections.sql`：准考證更正申請（加密保存新號碼與姓名，每個申請最多一筆待審），由管理員核准後套用。
 - `000101_experience_summary_thumbnail.sql`：心得文章修訂版的摘要（最多 500 字）與縮圖來源（`body`／`upload`／`none`）；上傳縮圖記錄於 `experience_thumbnails`，只在附於已公開且核准的修訂版時對外提供。
+- `000102_discord_links_role_checks.sql`：`account_discord_links`（Discord 綁定／登入時以欄位加密保存原始 Discord user ID 與 lookup hash，供私訊通知；刪除 Discord `oauth_identities` 時由 trigger 一併刪除）與 append-only 的 `discord_role_verification_checks`（依 `{學年度} 特選生` 身分組自動設定應屆／歷屆的檢查紀錄）。
+- `000103_notification_channels.sql`：`notification_preferences.discord_enabled`、`notifications.link_ciphertext`（加密站內連結）、`discord_dm_outbox`（加密 payload，403 標 failed、429／5xx 退避重試最多 5 次）、`notification_schedule_runs`（每日排程依 Asia/Taipei 日期只跑一次），並以目前學年度初始化 `verification_open_announced_year`／`verification_open_dispatched_year`，部署時不會補發。
+- `000104_content_views_private_profiles.sql`：`content_views`（文章／備審去重瀏覽數，登入依帳號、未登入依 IP HMAC，不存原始 IP；部分唯一索引防併發重複）與 `account_profiles.profile_visibility` 新增 `private`。
 
 正式資料庫目前已套用 000094，000095 尚未套用；本 PR 新增 000096。Migration runner 依版本排序處理，不要求版本連號。
 

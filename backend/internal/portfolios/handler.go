@@ -34,7 +34,10 @@ type Handler struct {
 	blobStore          storage.BlobStore
 	scanner            storage.Scanner
 	uploadLimiter      *security.FixedWindowLimiter
+	viewLimiter        *security.FixedWindowLimiter
 	distributedLimiter security.DistributedLimiter
+	notifier           Notifier
+	views              ViewRecorder
 }
 
 // ConfigureDistributedLimiter wires a cross-replica rate-limit backend on top
@@ -66,6 +69,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/portfolios/{portfolioID}/submit", h.submit)
 	mux.HandleFunc("PUT /api/v1/portfolios/{portfolioID}/like", h.like)
 	mux.HandleFunc("DELETE /api/v1/portfolios/{portfolioID}/like", h.unlike)
+	mux.HandleFunc("POST /api/v1/portfolios/{portfolioID}/views", h.recordView)
 	mux.HandleFunc("GET /api/v1/users/{username}/portfolios", h.listUserPortfolios)
 	mux.HandleFunc("GET /api/v1/saved-portfolios", h.listSaved)
 	mux.HandleFunc("PUT /api/v1/saved-portfolios/{portfolioID}", h.save)
@@ -454,6 +458,10 @@ func (h *Handler) listUserPortfolios(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viewer := h.optionalViewer(r)
+	if owner.Visibility == "private" && viewer.ID != owner.ID {
+		writeError(w, http.StatusNotFound, "not_found", "account not found")
+		return
+	}
 	if owner.Visibility == "members" && viewer.ID == uuid.Nil {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "sign in to view this profile")
 		return
@@ -495,9 +503,13 @@ func (h *Handler) setLike(w http.ResponseWriter, r *http.Request, liked bool) {
 		writeError(w, http.StatusConflict, "own_portfolio", "you cannot like your own portfolio")
 		return
 	}
-	if err := h.repository.SetLike(r.Context(), account.ID, portfolioID, liked); err != nil {
+	inserted, err := h.repository.SetLike(r.Context(), account.ID, portfolioID, liked)
+	if err != nil {
 		writeRepositoryError(w, err)
 		return
+	}
+	if inserted {
+		h.notifyLike(r, account, access)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)

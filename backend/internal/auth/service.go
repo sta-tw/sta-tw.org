@@ -65,6 +65,7 @@ type Service struct {
 	oauthProviders       map[string]oauthProvider
 	oauthHTTPClient      *http.Client
 	discordOAuthBotToken string
+	discordAPIBaseURL    string
 	emailNotifier        EmailVerificationNotifier
 	publicBaseURL        string
 	requireAdminMFA      bool
@@ -716,6 +717,9 @@ func (s *Service) OAuthCallback(ctx context.Context, provider, stateValue, code 
 				return OAuthResult{}, err
 			}
 		}
+		if provider == "discord" {
+			s.afterDiscordOAuth(ctx, *state.AccountID, subject, "oauth_bind")
+		}
 		if err := s.saveCalendarGrantIfPresent(ctx, *state.AccountID, provider, token); err != nil {
 			return OAuthResult{}, err
 		}
@@ -746,6 +750,9 @@ func (s *Service) OAuthCallback(ctx context.Context, provider, stateValue, code 
 		if rh, ok := s.store.(oauthSubjectRehasher); ok {
 			_ = rh.RehashOAuthSubject(ctx, provider, matchedHash, primaryHash)
 		}
+	}
+	if provider == "discord" {
+		s.afterDiscordOAuth(ctx, account.ID, subject, "oauth_login")
 	}
 	if err := s.saveCalendarGrantIfPresent(ctx, account.ID, provider, token); err != nil {
 		return OAuthResult{}, err
@@ -1425,6 +1432,19 @@ func bearerFromHeader(raw string) string {
 		return parts[1]
 	}
 	return ""
+}
+
+// HashClientIP returns the lookup-key HMAC of the caller's IP, the same
+// pseudonymous form stored for sessions. The raw IP is never returned.
+func (s *Service) HashClientIP(request *http.Request) []byte {
+	if s == nil {
+		return nil
+	}
+	hash, err := LookupHash(s.lookupHMACKey, clientIP(request))
+	if err != nil {
+		return nil
+	}
+	return hash
 }
 
 func clientIP(request *http.Request) string {
