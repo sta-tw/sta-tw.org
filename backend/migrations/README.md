@@ -57,6 +57,7 @@
 - `000098_application_preferences.sql`：申請的志願序 `preference_rank`（1–200，同帳號不可重複）。
 - `000099_portfolios_v2.sql`：備審 v2（每校系一份、多個具名 PDF、私人／交換／公開、審核事件、按讚與收藏）；舊 `portfolio_*` 表不變。
 - `000100_application_corrections.sql`：准考證更正申請（加密保存新號碼與姓名，每個申請最多一筆待審），由管理員核准後套用。
+- `000101_experience_summary_thumbnail.sql`：心得文章修訂版的摘要（最多 500 字）與縮圖來源（`body`／`upload`／`none`）；上傳縮圖記錄於 `experience_thumbnails`，只在附於已公開且核准的修訂版時對外提供。
 
 正式資料庫目前已套用 000094，000095 尚未套用；本 PR 新增 000096。Migration runner 依版本排序處理，不要求版本連號。
 

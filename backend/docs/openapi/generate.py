@@ -229,14 +229,23 @@ SCHEMAS: dict[str, dict] = {
     "ForumThread": S(id=UUID, space_id=UUID, title=STR, created_at=DT, updated_at=DT),
     "ForumPost": S(id=UUID, thread_id=UUID, body=STR, quoted_experience_id=UUID, created_at=DT,
                    reactions=ARR(REF("ReactionTally"))),
+    "ExperienceThumbnail": {
+        "type": "object", "required": ["source"],
+        "description": "body = first image of the body; upload = url (relative API path); none = no picture",
+        "properties": {"source": {"type": "string", "enum": ["body", "upload", "none"]},
+                       "url": {"type": "string", "description": "only for upload: /api/v1/experience-thumbnails/{id}"}}},
     "Experience": S(id=UUID, author_type=STR, admission_outcome=STR,
                     visibility={"type": "string", "enum": ["hidden", "published", "unpublished"]},
                     current_revision_id=UUID, title=STR, body=STR, revision_number=INT,
-                    created_at=DT, updated_at=DT, reactions=ARR(REF("ReactionTally"))),
+                    created_at=DT, updated_at=DT, tags=ARR(STR),
+                    summary={"type": "string", "maxLength": 500, "description": '"" = none; fall back to a body excerpt'},
+                    thumbnail=REF("ExperienceThumbnail"), reactions=ARR(REF("ReactionTally"))),
     "AdminExperienceRevision": S(
         id=UUID, experience_id=UUID, account_id=UUID, author_username=STR, visibility=STR,
         review_status=STR, rejection_reason=STR, title=STR, body_preview=STR, body=STR,
-        author_type=STR, admission_outcome=STR, revision_number=INT, created_at=DT, updated_at=DT),
+        author_type=STR, admission_outcome=STR, revision_number=INT,
+        summary={"type": "string", "maxLength": 500}, thumbnail=REF("ExperienceThumbnail"),
+        created_at=DT, updated_at=DT),
 
     # brochure discovery -------------------------------------------
     "DiscoveryCycle": S(academic_year=INT, status=STR, created_by=UUID, started_by=UUID, closed_by=UUID,
@@ -360,6 +369,11 @@ def download_of(resource_ref: dict) -> dict:
     return {"type": "object", "properties": {
         "data": resource_ref, "url": {"type": "string", "format": "uri"},
         "expires_in": {"type": "integer", "description": "seconds"}}}
+
+_EXPERIENCE_INPUT = S(title=STR, body=STR, author_type=STR, admission_outcome=STR,
+                      tags={**ARR(STR), "maxItems": 8},
+                      summary={"type": "string", "maxLength": 500},
+                      thumbnail=REF("ExperienceThumbnail"))
 
 ROUTES: dict[tuple[str, str], dict] = {
     # ---- public managed assets -------------------------------------
@@ -496,10 +510,18 @@ ROUTES: dict[tuple[str, str], dict] = {
                                                       "response": data(REF("ServiceTicket")), "status": "201"},
 
     # ---- experiences / forum -----------------------------
-    ("post", "/api/v1/experiences"): {"request": S(title=STR, body=STR, author_type=STR, admission_outcome=STR),
+    ("post", "/api/v1/experiences"): {"request": _EXPERIENCE_INPUT,
                                       "response": data(REF("Experience")), "status": "201"},
+    ("post", "/api/v1/experiences/thumbnails"): {
+        "summary": "Upload an article thumbnail (multipart `file`, PNG/JPEG/WebP <= 5 MiB)",
+        "requestContent": {"multipart/form-data": {"schema": S(file={"type": "string", "format": "binary"})}},
+        "response": data(S(url={"type": "string", "description": "send back as thumbnail.url with source=upload"})),
+        "status": "201"},
+    ("get", "/api/v1/experience-thumbnails/{thumbnailID}"): {
+        "summary": "302 redirect to a 5-minute presigned thumbnail URL (published article, owner or admin; else 404)",
+        "status": "302"},
     ("get", "/api/v1/experiences/{experienceID}"): {"response": data(REF("Experience"))},
-    ("post", "/api/v1/experiences/{experienceID}/revisions"): {"request": S(title=STR, body=STR, author_type=STR, admission_outcome=STR),
+    ("post", "/api/v1/experiences/{experienceID}/revisions"): {"request": _EXPERIENCE_INPUT,
                                                               "response": data(REF("Experience")), "status": "201"},
     ("post", "/api/v1/experiences/{experienceID}/unpublish"): {"status": "204"},
     ("post", "/api/v1/experience-revisions/{revisionID}/submit"): {"response": data(REF("Experience"))},

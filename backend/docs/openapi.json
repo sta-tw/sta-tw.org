@@ -1832,6 +1832,27 @@
           }
         }
       },
+      "ExperienceThumbnail": {
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "description": "body = first image of the body; upload = url (relative API path); none = no picture",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "body",
+              "upload",
+              "none"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "only for upload: /api/v1/experience-thumbnails/{id}"
+          }
+        }
+      },
       "Experience": {
         "type": "object",
         "properties": {
@@ -1873,6 +1894,20 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "\"\" = none; fall back to a body excerpt"
+          },
+          "thumbnail": {
+            "$ref": "#/components/schemas/ExperienceThumbnail"
           },
           "reactions": {
             "type": "array",
@@ -1926,6 +1961,13 @@
           },
           "revision_number": {
             "type": "integer"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "thumbnail": {
+            "$ref": "#/components/schemas/ExperienceThumbnail"
           },
           "created_at": {
             "type": "string",
@@ -15156,6 +15198,48 @@
         }
       }
     },
+    "/api/v1/experience-thumbnails/{thumbnailID}": {
+      "get": {
+        "operationId": "get_api_v1_experience_thumbnails_thumbnailID",
+        "summary": "302 redirect to a 5-minute presigned thumbnail URL (published article, owner or admin; else 404)",
+        "tags": [
+          "experience-thumbnails"
+        ],
+        "parameters": [
+          {
+            "name": "thumbnailID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to a presigned URL (Location header)"
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/experiences": {
       "get": {
         "operationId": "get_api_v1_experiences",
@@ -15262,6 +15346,20 @@
                   },
                   "admission_outcome": {
                     "type": "string"
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 8
+                  },
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "thumbnail": {
+                    "$ref": "#/components/schemas/ExperienceThumbnail"
                   }
                 }
               }
@@ -15322,6 +15420,76 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experiences/thumbnails": {
+      "post": {
+        "operationId": "post_api_v1_experiences_thumbnails",
+        "summary": "Upload an article thumbnail (multipart `file`, PNG/JPEG/WebP <= 5 MiB)",
+        "tags": [
+          "experiences"
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrf": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "description": "send back as thumbnail.url with source=upload"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -15548,6 +15716,20 @@
                   },
                   "admission_outcome": {
                     "type": "string"
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 8
+                  },
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "thumbnail": {
+                    "$ref": "#/components/schemas/ExperienceThumbnail"
                   }
                 }
               }

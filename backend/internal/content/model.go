@@ -3,9 +3,11 @@ package content
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"sta-backend/internal/pagination"
@@ -125,55 +127,167 @@ func NormalizeReaction(raw string) (string, error) {
 }
 
 type Experience struct {
-	ID                uuid.UUID       `json:"id"`
-	AuthorType        string          `json:"author_type"`
-	AdmissionOutcome  string          `json:"admission_outcome"`
-	Visibility        string          `json:"visibility"`
-	CurrentRevisionID uuid.UUID       `json:"current_revision_id"`
-	Title             string          `json:"title"`
-	Body              string          `json:"body"`
-	RevisionNumber    int             `json:"revision_number"`
-	CreatedAt         time.Time       `json:"created_at"`
-	UpdatedAt         time.Time       `json:"updated_at"`
-	Tags              []string        `json:"tags"`
-	Reactions         []ReactionTally `json:"reactions,omitempty"`
+	ID                uuid.UUID           `json:"id"`
+	AuthorType        string              `json:"author_type"`
+	AdmissionOutcome  string              `json:"admission_outcome"`
+	Visibility        string              `json:"visibility"`
+	CurrentRevisionID uuid.UUID           `json:"current_revision_id"`
+	Title             string              `json:"title"`
+	Body              string              `json:"body"`
+	RevisionNumber    int                 `json:"revision_number"`
+	CreatedAt         time.Time           `json:"created_at"`
+	UpdatedAt         time.Time           `json:"updated_at"`
+	Tags              []string            `json:"tags"`
+	Summary           string              `json:"summary"`
+	Thumbnail         ExperienceThumbnail `json:"thumbnail"`
+	Reactions         []ReactionTally     `json:"reactions,omitempty"`
 }
 
 // AdminExperienceRevision is the moderation view of one submitted article
 // revision. It includes the private body and author identity, so it is only
 // returned by the MFA-protected admin API.
 type AdminExperienceRevision struct {
-	ID               uuid.UUID `json:"id"`
-	ExperienceID     uuid.UUID `json:"experience_id"`
-	AccountID        uuid.UUID `json:"account_id"`
-	AuthorUsername   string    `json:"author_username"`
-	Visibility       string    `json:"visibility"`
-	ReviewStatus     string    `json:"review_status"`
-	RejectionReason  string    `json:"rejection_reason,omitempty"`
-	Title            string    `json:"title"`
-	BodyPreview      string    `json:"body_preview,omitempty"`
-	Body             string    `json:"body,omitempty"`
-	AuthorType       string    `json:"author_type"`
-	AdmissionOutcome string    `json:"admission_outcome"`
-	RevisionNumber   int       `json:"revision_number"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID               uuid.UUID           `json:"id"`
+	ExperienceID     uuid.UUID           `json:"experience_id"`
+	AccountID        uuid.UUID           `json:"account_id"`
+	AuthorUsername   string              `json:"author_username"`
+	Visibility       string              `json:"visibility"`
+	ReviewStatus     string              `json:"review_status"`
+	RejectionReason  string              `json:"rejection_reason,omitempty"`
+	Title            string              `json:"title"`
+	BodyPreview      string              `json:"body_preview,omitempty"`
+	Body             string              `json:"body,omitempty"`
+	AuthorType       string              `json:"author_type"`
+	AdmissionOutcome string              `json:"admission_outcome"`
+	RevisionNumber   int                 `json:"revision_number"`
+	Summary          string              `json:"summary"`
+	Thumbnail        ExperienceThumbnail `json:"thumbnail"`
+	CreatedAt        time.Time           `json:"created_at"`
+	UpdatedAt        time.Time           `json:"updated_at"`
 }
 
 type CreateExperienceInput struct {
-	Title            string   `json:"title"`
-	Body             string   `json:"body"`
-	AuthorType       string   `json:"author_type"`
-	AdmissionOutcome string   `json:"admission_outcome"`
-	Tags             []string `json:"tags"`
+	Title            string               `json:"title"`
+	Body             string               `json:"body"`
+	AuthorType       string               `json:"author_type"`
+	AdmissionOutcome string               `json:"admission_outcome"`
+	Tags             []string             `json:"tags"`
+	Summary          string               `json:"summary"`
+	Thumbnail        *ExperienceThumbnail `json:"thumbnail"`
 }
 
 type CreateRevisionInput struct {
-	Title            string   `json:"title"`
-	Body             string   `json:"body"`
-	AuthorType       string   `json:"author_type"`
-	AdmissionOutcome string   `json:"admission_outcome"`
-	Tags             []string `json:"tags"`
+	Title            string               `json:"title"`
+	Body             string               `json:"body"`
+	AuthorType       string               `json:"author_type"`
+	AdmissionOutcome string               `json:"admission_outcome"`
+	Tags             []string             `json:"tags"`
+	Summary          string               `json:"summary"`
+	Thumbnail        *ExperienceThumbnail `json:"thumbnail"`
+}
+
+// Thumbnail sources stored in experience_revisions.thumbnail_source.
+const (
+	ThumbnailSourceBody   = "body"
+	ThumbnailSourceUpload = "upload"
+	ThumbnailSourceNone   = "none"
+
+	experienceSummaryMaxRunes = 500
+	// MaxThumbnailBytes bounds an uploaded article thumbnail.
+	MaxThumbnailBytes = 5 << 20
+	// ThumbnailPathPrefix is the public API path that serves an uploaded
+	// thumbnail; the id after it is experience_thumbnails.id.
+	ThumbnailPathPrefix = "/api/v1/experience-thumbnails/"
+)
+
+var (
+	ErrInvalidSummary   = errors.New("experience summary is invalid")
+	ErrInvalidThumbnail = errors.New("experience thumbnail is invalid")
+)
+
+// ExperienceThumbnail is the card picture choice of an article: the first
+// image of the body, an uploaded image (URL is the public API path), or none.
+type ExperienceThumbnail struct {
+	Source string `json:"source"`
+	URL    string `json:"url,omitempty"`
+}
+
+// ThumbnailURL is the relative API path serving an uploaded thumbnail.
+func ThumbnailURL(id uuid.UUID) string {
+	return ThumbnailPathPrefix + id.String()
+}
+
+// ThumbnailFromColumns builds the response value from the stored source and
+// the id of the attached upload (nil unless source is upload).
+func ThumbnailFromColumns(source string, uploadID *uuid.UUID) ExperienceThumbnail {
+	switch source {
+	case ThumbnailSourceUpload:
+		if uploadID == nil {
+			return ExperienceThumbnail{Source: ThumbnailSourceNone}
+		}
+		return ExperienceThumbnail{Source: ThumbnailSourceUpload, URL: ThumbnailURL(*uploadID)}
+	case ThumbnailSourceNone:
+		return ExperienceThumbnail{Source: ThumbnailSourceNone}
+	default:
+		return ExperienceThumbnail{Source: ThumbnailSourceBody}
+	}
+}
+
+// ThumbnailIDFromURL extracts the upload id from a URL returned by the
+// thumbnail upload endpoint. An absolute URL is accepted as long as its path
+// is the thumbnail path; ownership is checked by the repository.
+func ThumbnailIDFromURL(raw string) (uuid.UUID, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 2048 {
+		return uuid.Nil, ErrInvalidThumbnail
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return uuid.Nil, ErrInvalidThumbnail
+	}
+	rest, ok := strings.CutPrefix(parsed.Path, ThumbnailPathPrefix)
+	if !ok {
+		return uuid.Nil, ErrInvalidThumbnail
+	}
+	id, err := uuid.Parse(rest)
+	if err != nil || id == uuid.Nil || id.String() != strings.ToLower(rest) {
+		return uuid.Nil, ErrInvalidThumbnail
+	}
+	return id, nil
+}
+
+// normalizeExperienceExtras trims and bounds the summary and validates the
+// thumbnail choice. A missing thumbnail means the body's first image.
+func normalizeExperienceExtras(summary *string, thumbnail **ExperienceThumbnail) error {
+	*summary = strings.TrimSpace(*summary)
+	if !utf8.ValidString(*summary) || utf8.RuneCountInString(*summary) > experienceSummaryMaxRunes {
+		return ErrInvalidSummary
+	}
+	for _, r := range *summary {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
+			return ErrInvalidSummary
+		}
+	}
+	if *thumbnail == nil {
+		*thumbnail = &ExperienceThumbnail{Source: ThumbnailSourceBody}
+		return nil
+	}
+	choice := *thumbnail
+	switch choice.Source {
+	case ThumbnailSourceBody, ThumbnailSourceNone:
+		if choice.URL != "" {
+			return ErrInvalidThumbnail
+		}
+	case ThumbnailSourceUpload:
+		id, err := ThumbnailIDFromURL(choice.URL)
+		if err != nil {
+			return err
+		}
+		choice.URL = ThumbnailURL(id)
+	default:
+		return ErrInvalidThumbnail
+	}
+	return nil
 }
 
 const experienceTagLimit = 8
@@ -241,6 +355,10 @@ type Repository interface {
 	AdminListPosts(ctx context.Context, threadID uuid.UUID) ([]AdminPost, error)
 	SetThreadStatus(ctx context.Context, threadID uuid.UUID, status string) error
 	SetPostStatus(ctx context.Context, postID uuid.UUID, status string) error
+	CreateExperienceThumbnail(ctx context.Context, accountID uuid.UUID, storageKey, mimeType string, size int64, sha256Hex string) (uuid.UUID, error)
+	// ExperienceThumbnailKey returns the storage key of a thumbnail the
+	// viewer may see, or ErrNotFound.
+	ExperienceThumbnailKey(ctx context.Context, viewer *uuid.UUID, thumbnailID uuid.UUID) (string, error)
 }
 
 func ValidateText(title, body string) error {

@@ -21,6 +21,7 @@ type eraseReport struct {
 		PortfolioItems     []string `json:"portfolio_items"`
 		VerificationDocs   []string `json:"verification_documents"`
 		SupportAttachments []string `json:"support_attachments"`
+		ExperienceThumbs   []string `json:"experience_thumbnails"`
 	} `json:"storage_keys_to_delete_out_of_band"`
 }
 
@@ -56,6 +57,12 @@ func eraseAccount(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, reason 
 		return nil, err
 	}
 
+	report.StorageKeys.ExperienceThumbs, err = collectKeys(ctx, tx,
+		`SELECT storage_key FROM experience_thumbnails WHERE account_id = $1`, id)
+	if err != nil {
+		return nil, err
+	}
+
 	// step is (label, sql). Each runs with $1 = account id.
 	steps := []struct{ label, sql string }{
 		// Revoke and de-fingerprint every session.
@@ -87,7 +94,10 @@ func eraseAccount(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, reason 
 		{"forum_posts.redacted", `UPDATE forum_posts SET body = '[erased]', status = 'removed' WHERE account_id = $1`},
 		{"chat_messages.redacted", `UPDATE chat_messages SET body = '[erased]', status = 'deleted', deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP) WHERE author_account_id = $1`},
 		{"experiences.unpublished", `UPDATE experiences SET visibility = 'unpublished' WHERE author_account_id = $1`},
-		{"experience_revisions.redacted", `UPDATE experience_revisions SET body = '[erased]', title = '[erased]' WHERE experience_id IN (SELECT id FROM experiences WHERE author_account_id = $1)`},
+		{"experience_revisions.redacted", `UPDATE experience_revisions SET body = '[erased]', title = '[erased]', summary = '', thumbnail_source = 'none', thumbnail_key = NULL WHERE experience_id IN (SELECT id FROM experiences WHERE author_account_id = $1)`},
+		// Thumbnail files are removed out of band; the revisions above no
+		// longer reference them.
+		{"experience_thumbnails.deleted", `DELETE FROM experience_thumbnails WHERE account_id = $1`},
 		// Portfolio: hide files and scrub the user-supplied filename.
 		{"portfolio_files.redacted", `UPDATE portfolio_files SET status = 'unpublished', original_file_name = '[erased]' WHERE project_id IN (SELECT id FROM portfolio_projects WHERE account_id = $1)`},
 		// Portfolio v2: the files are removed out of band, so drop the rows

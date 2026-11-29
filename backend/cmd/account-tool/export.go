@@ -73,7 +73,8 @@ func exportAccount(ctx context.Context, pool *pgxpool.Pool, cipher *auth.FieldCi
 		{"saved_experiences", `SELECT experience_id, created_at FROM saved_experiences WHERE account_id = $1 ORDER BY created_at`, []string{"experience_id", "created_at"}},
 		{"saved_portfolios", `SELECT portfolio_id, created_at FROM saved_portfolios WHERE account_id = $1 ORDER BY created_at`, []string{"portfolio_id", "created_at"}},
 		{"experiences", `SELECT id, visibility, created_at FROM experiences WHERE author_account_id = $1 ORDER BY created_at`, []string{"id", "visibility", "created_at"}},
-		{"experience_revisions", `SELECT r.title, r.body, r.admission_outcome, r.review_status, r.created_at FROM experience_revisions r JOIN experiences e ON e.id = r.experience_id WHERE e.author_account_id = $1 ORDER BY r.created_at`, []string{"title", "body", "admission_outcome", "review_status", "created_at"}},
+		{"experience_revisions", `SELECT r.title, r.body, r.summary, r.thumbnail_source, r.admission_outcome, r.review_status, r.created_at FROM experience_revisions r JOIN experiences e ON e.id = r.experience_id WHERE e.author_account_id = $1 ORDER BY r.created_at`, []string{"title", "body", "summary", "thumbnail_source", "admission_outcome", "review_status", "created_at"}},
+		{"experience_thumbnails", `SELECT id::text, mime_type, file_size_bytes, sha256_hex, created_at FROM experience_thumbnails WHERE account_id = $1 ORDER BY created_at`, []string{"id", "mime_type", "file_size_bytes", "sha256_hex", "created_at"}},
 	}
 	for _, item := range plain {
 		rows, err := dumpRows(ctx, pool, item.sql, item.cols, id)

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"sta-backend/internal/auth"
+	"sta-backend/internal/content"
 )
 
 type Handler struct {
@@ -406,7 +407,8 @@ func (h *Handler) getPublicExperiences(w http.ResponseWriter, r *http.Request) {
 	if account.ShowArticles {
 		rows, err := h.pool.Query(r.Context(), `SELECT e.id::text, e.visibility, r.id::text, r.title, r.body,
 			r.author_type, r.admission_outcome, r.version_number, e.created_at, e.updated_at,
-			COALESCE((SELECT jsonb_agg(t.tag ORDER BY t.tag) FROM experience_revision_tags t WHERE t.revision_id=r.id),'[]'::jsonb)
+			COALESCE((SELECT jsonb_agg(t.tag ORDER BY t.tag) FROM experience_revision_tags t WHERE t.revision_id=r.id),'[]'::jsonb),
+			r.summary, r.thumbnail_source, (SELECT et.id FROM experience_thumbnails et WHERE et.storage_key=r.thumbnail_key)
 			FROM experiences e JOIN experience_revisions r ON r.id=e.current_public_revision_id
 			WHERE e.author_account_id=$1 AND e.visibility='published' AND r.review_status='approved'
 			ORDER BY e.updated_at DESC, e.id DESC`, account.ID)
@@ -420,13 +422,15 @@ func (h *Handler) getPublicExperiences(w http.ResponseWriter, r *http.Request) {
 			var number int
 			var createdAt, updatedAt any
 			var tags []byte
-			if err := rows.Scan(&id, &visibility, &revisionID, &title, &body, &authorType, &outcome, &number, &createdAt, &updatedAt, &tags); err != nil {
+			var summary, thumbnailSource string
+			var thumbnailID *uuid.UUID
+			if err := rows.Scan(&id, &visibility, &revisionID, &title, &body, &authorType, &outcome, &number, &createdAt, &updatedAt, &tags, &summary, &thumbnailSource, &thumbnailID); err != nil {
 				writeError(w, 500, "internal_error", "internal server error")
 				return
 			}
 			var decodedTags []string
 			_ = json.Unmarshal(tags, &decodedTags)
-			items = append(items, map[string]any{"id": id, "visibility": visibility, "current_revision_id": revisionID, "title": title, "body": body, "author_type": authorType, "admission_outcome": outcome, "revision_number": number, "created_at": createdAt, "updated_at": updatedAt, "tags": decodedTags})
+			items = append(items, map[string]any{"id": id, "visibility": visibility, "current_revision_id": revisionID, "title": title, "body": body, "author_type": authorType, "admission_outcome": outcome, "revision_number": number, "created_at": createdAt, "updated_at": updatedAt, "tags": decodedTags, "summary": summary, "thumbnail": content.ThumbnailFromColumns(thumbnailSource, thumbnailID)})
 		}
 		if rows.Err() != nil {
 			writeError(w, 500, "internal_error", "internal server error")
@@ -443,7 +447,8 @@ func (h *Handler) getMyExperiences(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.pool.Query(r.Context(), `SELECT e.id::text, e.visibility, r.id::text, r.title, r.body,
 		r.author_type,r.admission_outcome,r.version_number,e.created_at,e.updated_at,r.review_status,
-		COALESCE((SELECT jsonb_agg(t.tag ORDER BY t.tag) FROM experience_revision_tags t WHERE t.revision_id=r.id),'[]'::jsonb)
+		COALESCE((SELECT jsonb_agg(t.tag ORDER BY t.tag) FROM experience_revision_tags t WHERE t.revision_id=r.id),'[]'::jsonb),
+			r.summary, r.thumbnail_source, (SELECT et.id FROM experience_thumbnails et WHERE et.storage_key=r.thumbnail_key)
 		FROM experiences e JOIN LATERAL (SELECT * FROM experience_revisions x WHERE x.experience_id=e.id ORDER BY x.version_number DESC LIMIT 1) r ON TRUE
 		WHERE e.author_account_id=$1 ORDER BY e.updated_at DESC,e.id DESC`, session.Session.Account.ID)
 	if err != nil {
@@ -457,13 +462,15 @@ func (h *Handler) getMyExperiences(w http.ResponseWriter, r *http.Request) {
 		var number int
 		var createdAt, updatedAt any
 		var tags []byte
-		if err := rows.Scan(&id, &visibility, &revisionID, &title, &body, &authorType, &outcome, &number, &createdAt, &updatedAt, &status, &tags); err != nil {
+		var summary, thumbnailSource string
+		var thumbnailID *uuid.UUID
+		if err := rows.Scan(&id, &visibility, &revisionID, &title, &body, &authorType, &outcome, &number, &createdAt, &updatedAt, &status, &tags, &summary, &thumbnailSource, &thumbnailID); err != nil {
 			writeError(w, 500, "internal_error", "internal server error")
 			return
 		}
 		var decodedTags []string
 		_ = json.Unmarshal(tags, &decodedTags)
-		items = append(items, map[string]any{"id": id, "visibility": visibility, "current_revision_id": revisionID, "title": title, "body": body, "author_type": authorType, "admission_outcome": outcome, "revision_number": number, "created_at": createdAt, "updated_at": updatedAt, "review_status": status, "tags": decodedTags})
+		items = append(items, map[string]any{"id": id, "visibility": visibility, "current_revision_id": revisionID, "title": title, "body": body, "author_type": authorType, "admission_outcome": outcome, "revision_number": number, "created_at": createdAt, "updated_at": updatedAt, "review_status": status, "tags": decodedTags, "summary": summary, "thumbnail": content.ThumbnailFromColumns(thumbnailSource, thumbnailID)})
 	}
 	if rows.Err() != nil {
 		writeError(w, 500, "internal_error", "internal server error")
@@ -633,7 +640,8 @@ func (h *Handler) listSavedExperiences(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	rows, err := h.pool.Query(r.Context(), `SELECT e.id::text, e.visibility, r.id::text, r.title, r.body,
 		r.author_type, r.admission_outcome, r.version_number, e.created_at, e.updated_at, s.created_at,
-		COALESCE((SELECT jsonb_agg(t.tag ORDER BY t.tag) FROM experience_revision_tags t WHERE t.revision_id=r.id),'[]'::jsonb)
+		COALESCE((SELECT jsonb_agg(t.tag ORDER BY t.tag) FROM experience_revision_tags t WHERE t.revision_id=r.id),'[]'::jsonb),
+			r.summary, r.thumbnail_source, (SELECT et.id FROM experience_thumbnails et WHERE et.storage_key=r.thumbnail_key)
 		FROM saved_experiences s JOIN experiences e ON e.id=s.experience_id
 		JOIN experience_revisions r ON r.id=e.current_public_revision_id
 		WHERE s.account_id=$1 AND e.visibility='published' AND r.review_status='approved'
@@ -649,13 +657,15 @@ func (h *Handler) listSavedExperiences(w http.ResponseWriter, r *http.Request) {
 		var number int
 		var createdAt, updatedAt, savedAt any
 		var tags []byte
-		if err := rows.Scan(&id, &visibility, &revisionID, &title, &body, &authorType, &outcome, &number, &createdAt, &updatedAt, &savedAt, &tags); err != nil {
+		var summary, thumbnailSource string
+		var thumbnailID *uuid.UUID
+		if err := rows.Scan(&id, &visibility, &revisionID, &title, &body, &authorType, &outcome, &number, &createdAt, &updatedAt, &savedAt, &tags, &summary, &thumbnailSource, &thumbnailID); err != nil {
 			writeError(w, 500, "internal_error", "internal server error")
 			return
 		}
 		var decodedTags []string
 		_ = json.Unmarshal(tags, &decodedTags)
-		items = append(items, map[string]any{"id": id, "visibility": visibility, "current_revision_id": revisionID, "title": title, "body": body, "author_type": authorType, "admission_outcome": outcome, "revision_number": number, "created_at": createdAt, "updated_at": updatedAt, "tags": decodedTags, "saved_at": savedAt})
+		items = append(items, map[string]any{"id": id, "visibility": visibility, "current_revision_id": revisionID, "title": title, "body": body, "author_type": authorType, "admission_outcome": outcome, "revision_number": number, "created_at": createdAt, "updated_at": updatedAt, "tags": decodedTags, "saved_at": savedAt, "summary": summary, "thumbnail": content.ThumbnailFromColumns(thumbnailSource, thumbnailID)})
 	}
 	if rows.Err() != nil {
 		writeError(w, 500, "internal_error", "internal server error")

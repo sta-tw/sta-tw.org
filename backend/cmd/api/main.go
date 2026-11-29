@@ -472,6 +472,7 @@ func run(logger *slog.Logger) error {
 			return err
 		}
 		contentHandler.ConfigureDistributedLimiter(distributedLimiter)
+		contentHandler.ConfigureThumbnailStorage(blobStore, fileScanner)
 		registrars = append(registrars, contentHandler.RegisterRoutes)
 		resultRepository, err = results.NewPostgresRepository(databasePool, cfg.LookupHMACKey)
 		if err != nil {
