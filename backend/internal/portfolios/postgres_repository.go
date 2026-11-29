@@ -99,7 +99,7 @@ func (r *PostgresRepository) Create(ctx context.Context, accountID, portfolioID 
 	if err != nil {
 		return Portfolio{}, fmt.Errorf("begin portfolio create: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO portfolios (id, account_id, academic_year, school_name, program_name, visibility, review_status)
 		VALUES ($1, $2, $3, $4, $5, $6, 'draft')
@@ -128,7 +128,7 @@ func (r *PostgresRepository) Update(ctx context.Context, accountID, portfolioID 
 	if err != nil {
 		return Portfolio{}, nil, fmt.Errorf("begin portfolio update: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	var fromStatus string
 	err = tx.QueryRow(ctx, `SELECT review_status FROM portfolios WHERE id = $1 AND account_id = $2 FOR UPDATE`, portfolioID, accountID).Scan(&fromStatus)
@@ -255,7 +255,7 @@ func (r *PostgresRepository) Submit(ctx context.Context, accountID, portfolioID 
 	if err != nil {
 		return Portfolio{}, fmt.Errorf("begin portfolio submit: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var visibility, status string
 	err = tx.QueryRow(ctx, `SELECT visibility, review_status FROM portfolios WHERE id = $1 AND account_id = $2 FOR UPDATE`, portfolioID, accountID).Scan(&visibility, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -287,7 +287,7 @@ func (r *PostgresRepository) Delete(ctx context.Context, accountID, portfolioID 
 	if err != nil {
 		return nil, fmt.Errorf("begin portfolio delete: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var status string
 	err = tx.QueryRow(ctx, `SELECT review_status FROM portfolios WHERE id = $1 AND account_id = $2 FOR UPDATE`, portfolioID, accountID).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -430,7 +430,7 @@ func (r *PostgresRepository) Review(ctx context.Context, adminID, portfolioID uu
 	if err != nil {
 		return Portfolio{}, fmt.Errorf("begin portfolio review: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var status string
 	err = tx.QueryRow(ctx, `SELECT review_status FROM portfolios WHERE id = $1 FOR UPDATE`, portfolioID).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -150,7 +150,7 @@ func (h *Handler) savePortfolio(w http.ResponseWriter, r *http.Request, existing
 		writeError(w, http.StatusBadRequest, "invalid_multipart", "multipart request is invalid")
 		return
 	}
-	defer r.MultipartForm.RemoveAll()
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
 
 	payload := r.MultipartForm.Value["payload"]
 	if len(payload) != 1 || len(r.MultipartForm.Value) != 1 || len(payload[0]) > maxPayloadFieldLength {
@@ -329,7 +329,7 @@ func (h *Handler) putStaged(ctx context.Context, key string, upload storage.Stag
 	return h.blobStore.Put(ctx, key, file, upload.Size, PDFContentType)
 }
 
-// removeBlobs deletes objects best-effort, even if the request was cancelled.
+// removeBlobs deletes objects best-effort, even if the request was canceled.
 func (h *Handler) removeBlobs(ctx context.Context, keys []string) {
 	if len(keys) == 0 {
 		return
@@ -406,7 +406,7 @@ func (h *Handler) browse(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_query", "search query is invalid")
 		return
 	}
-	viewerID := uuid.Nil
+	var viewerID uuid.UUID
 	if visibility == VisibilityExchange {
 		session, ok := h.requireSession(w, r)
 		if !ok {

@@ -353,7 +353,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 		return
 	}
-	defer tx.Rollback(r.Context())
+	defer func() { _ = tx.Rollback(r.Context()) }()
 	var currentUsername string
 	if err := tx.QueryRow(r.Context(), `SELECT username FROM accounts WHERE id = $1 FOR UPDATE`, accountID).
 		Scan(&currentUsername); errors.Is(err, pgx.ErrNoRows) {

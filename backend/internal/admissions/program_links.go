@@ -455,7 +455,7 @@ func (r *PostgresRepository) SaveProgramLinkDraft(ctx context.Context, adminID u
 	if err != nil {
 		return ProgramLinkReview{}, fmt.Errorf("begin admission program link draft: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (
 		SELECT 1 FROM academic_programs WHERE school_code = $1 AND program_code = $2 AND review_status = 'published'
@@ -534,7 +534,7 @@ func (r *PostgresRepository) PublishProgramLinkDraft(ctx context.Context, adminI
 	if err != nil {
 		return nil, fmt.Errorf("begin publish admission program links: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var input ProgramLinkCandidateInput
 	var status string
 	var unpublished bool
@@ -634,7 +634,7 @@ func (r *PostgresRepository) UnpublishProgramLinks(ctx context.Context, adminID 
 	if err != nil {
 		return nil, fmt.Errorf("begin unpublish admission program links: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	rows, err := tx.Query(ctx, `SELECT DISTINCT program_identifier FROM academic_programs
 		WHERE school_code = $1 AND program_code = $2 AND review_status = 'published'`, schoolCode, programCode)
@@ -702,7 +702,7 @@ func (r *PostgresRepository) RejectProgramLinkDraft(ctx context.Context, adminID
 	if err != nil {
 		return fmt.Errorf("begin reject admission program links: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var before []byte
 	if err := tx.QueryRow(ctx, `SELECT jsonb_build_object('school_url', school_url, 'school_source_url', school_source_url,
 		'department_url', department_url, 'department_source_url', department_source_url,

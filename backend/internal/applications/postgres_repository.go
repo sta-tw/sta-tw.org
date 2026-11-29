@@ -105,7 +105,7 @@ func (r *PostgresRepository) SetPreferences(ctx context.Context, accountID uuid.
 	if err != nil {
 		return fmt.Errorf("begin preference transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	// Lock all of the account's applications so concurrent rankings serialize
 	// instead of tripping the partial unique index.
 	if _, err := tx.Exec(ctx, `SELECT id FROM applications WHERE account_id = $1 ORDER BY id FOR UPDATE`, accountID); err != nil {

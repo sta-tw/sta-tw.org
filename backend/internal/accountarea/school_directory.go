@@ -141,7 +141,7 @@ func (h *Handler) createSchoolDirectoryEntry(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 		return
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var item schoolDirectoryEntry
 	err = tx.QueryRow(ctx, `
 		INSERT INTO account_school_directory (school_name, school_type)
@@ -214,7 +214,7 @@ func (h *Handler) updateSchoolDirectoryEntry(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 		return
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var before schoolDirectoryEntry
 	err = tx.QueryRow(ctx, `
 		SELECT id, school_name, school_type, is_active, updated_at

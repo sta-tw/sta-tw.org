@@ -13,7 +13,7 @@ func (s *PostgresStore) CreateOAuthAccount(ctx context.Context, data oauthAccoun
 	if err != nil {
 		return Account{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err = tx.Exec(ctx, `DELETE FROM oauth_registration_consumptions WHERE expires_at < CURRENT_TIMESTAMP`); err != nil {
 		return Account{}, err
 	}

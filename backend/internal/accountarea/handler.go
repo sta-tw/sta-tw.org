@@ -827,7 +827,7 @@ func (h *Handler) cancelVerification(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "internal_error", "internal server error")
 		return
 	}
-	defer tx.Rollback(r.Context())
+	defer func() { _ = tx.Rollback(r.Context()) }()
 	var status string
 	err = tx.QueryRow(r.Context(), `SELECT status FROM verification_requests WHERE id=$1 AND account_id=$2 FOR UPDATE`, requestID, session.Session.Account.ID).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -839,14 +839,14 @@ func (h *Handler) cancelVerification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status != "pending" {
-		writeError(w, 409, "invalid_status", "only pending requests can be cancelled")
+		writeError(w, 409, "invalid_status", "only pending requests can be canceled")
 		return
 	}
 	if _, err = tx.Exec(r.Context(), `UPDATE verification_requests SET status='cancelled' WHERE id=$1`, requestID); err != nil {
 		writeError(w, 500, "internal_error", "internal server error")
 		return
 	}
-	if _, err = tx.Exec(r.Context(), `INSERT INTO verification_events(request_id,actor_account_id,action,from_status,to_status,reason) VALUES($1,$2,'owner_cancelled','pending','cancelled','owner cancelled request')`, requestID, session.Session.Account.ID); err != nil {
+	if _, err = tx.Exec(r.Context(), `INSERT INTO verification_events(request_id,actor_account_id,action,from_status,to_status,reason) VALUES($1,$2,'owner_cancelled','pending','cancelled','owner cancelled request')`, requestID, session.Session.Account.ID); err != nil { //nolint:misspell // "cancelled" is a stored status value
 		writeError(w, 500, "internal_error", "internal server error")
 		return
 	}
@@ -872,7 +872,7 @@ func (h *Handler) revokeVerification(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "internal_error", "internal server error")
 		return
 	}
-	defer tx.Rollback(r.Context())
+	defer func() { _ = tx.Rollback(r.Context()) }()
 	var status, identityType string
 	err = tx.QueryRow(r.Context(), `SELECT status, identity_type FROM verification_requests WHERE id=$1 AND account_id=$2 FOR UPDATE`, requestID, session.Session.Account.ID).Scan(&status, &identityType)
 	if errors.Is(err, pgx.ErrNoRows) {
