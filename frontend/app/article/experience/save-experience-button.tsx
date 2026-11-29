@@ -42,7 +42,6 @@ export default function SaveExperienceButton({ experience }: { experience: Tagge
     return (
         <div className="flex flex-col items-end gap-1">
             <ToggleChip
-                tone="yellow"
                 pressed={isSaved}
                 disabled={pending !== null}
                 onPressedChange={(next) => {
@@ -55,7 +54,7 @@ export default function SaveExperienceButton({ experience }: { experience: Tagge
                         setSaved({ id: experience.id, value: next });
                     });
                 }}
-                className="gap-2"
+                className="h-10 min-h-0 gap-2 rounded-[var(--radius-control)] px-4 text-sm font-bold text-ink sm:text-sm"
             >
                 <Bookmark aria-hidden className={twMerge("size-4", isSaved && "fill-ink")} />
                 {isSaved ? "已儲存" : "儲存文章"}

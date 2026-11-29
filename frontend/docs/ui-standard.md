@@ -59,6 +59,16 @@ confirm-dialog、icon-button）、`app/account/account-page.tsx`。新頁面與�
 - 一組按鈕：主要動作在右（桌機）／在上（手機 `flex-col-reverse`），間距 `gap-3`。
 - 進行中文案：「儲存中…」「處理中…」，用全形刪節號 `…`。
 
+### 顏色分工（全站一致）
+
+- **動作＝黑／白／紅**：會「做一件事」的都用 `Button`——primary 黑底白字、secondary 白底灰框、danger 紅底。
+  下載、預覽、新增至日曆、核准、送出都屬於動作，不得做成黃色或綠色按鈕。
+- **選取／開啟狀態＝綠**：Tab 目前頁、導覽列目前頁、ToggleChip 開啟（有興趣、儲存文章、篩選）、列表選取列、已加入的項目，
+  一律 `accent-green`／`accent-green-strong`。ToggleChip 只有綠色一種。
+- **提醒＝黃**：待處理徽章、`Notice tone="warning"`、未讀通知、搜尋主視覺列、時程「目前」節點、榜單上的「你」。
+  黃色不當作按鈕或選取狀態。
+- 和按鈕並排的切換鈕（例如「我對此學系有興趣」）與按鈕同形狀：`rounded-[var(--radius-control)]`、`h-10`、粗體。
+
 ## 5. 狀態徽章（pill）
 
 - 只用一個元件 `StatusBadge`（`components/status.tsx`）。tone 對應：

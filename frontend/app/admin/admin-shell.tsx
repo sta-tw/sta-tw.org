@@ -275,7 +275,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                                 className={twMerge(
                                     "shrink-0 border-b-2 border-transparent pb-1 font-sans text-sm transition-colors sm:text-base",
                                     isNavItemActive(pathname, item.href)
-                                        ? "border-accent-yellow-deep text-ink"
+                                        ? "border-accent-green-strong text-ink"
                                         : "text-copy-muted hover:text-ink"
                                 )}
                             >
@@ -288,7 +288,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                                     className={twMerge(
                                         "flex cursor-pointer list-none items-center gap-1 border-b-2 border-transparent pb-1 font-sans text-sm transition-colors marker:hidden sm:text-base [&::-webkit-details-marker]:hidden",
                                         hasActiveSecondaryItem
-                                            ? "border-accent-yellow-deep text-ink"
+                                            ? "border-accent-green-strong text-ink"
                                             : "text-copy-muted hover:text-ink"
                                     )}
                                 >
@@ -311,7 +311,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                                             className={twMerge(
                                                 "rounded-[var(--radius-small)] px-3 py-2 font-sans text-sm transition-colors",
                                                 isNavItemActive(pathname, item.href)
-                                                    ? "bg-accent-yellow-light font-medium text-ink"
+                                                    ? "bg-accent-green font-medium text-ink"
                                                     : "text-copy-muted hover:bg-ink/5 hover:text-ink"
                                             )}
                                         >

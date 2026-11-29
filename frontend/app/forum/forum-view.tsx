@@ -337,7 +337,7 @@ function PostList({
                                                 className={twMerge(
                                                     "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-sans text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60",
                                                     reaction?.mine
-                                                        ? "border-accent-yellow-deep bg-accent-yellow-light text-ink"
+                                                        ? "border-accent-green-strong bg-accent-green text-ink"
                                                         : "border-ink/10 bg-surface text-copy-muted hover:bg-ink/5"
                                                 )}
                                             >

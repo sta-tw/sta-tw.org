@@ -121,7 +121,7 @@ export default function ArticleOverview() {
                                 <button
                                     type="button"
                                     onClick={() => changeSlide(-1)}
-                                    className="absolute top-1/2 left-4 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-accent-yellow text-ink shadow-sm transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-surface focus-visible:ring-offset-2 focus-visible:outline-none sm:left-6 sm:h-14 sm:w-14"
+                                    className="absolute top-1/2 left-4 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-ink/15 bg-surface text-ink shadow-[var(--shadow-card)] transition-colors hover:bg-ink/5 focus-visible:ring-2 focus-visible:ring-surface focus-visible:ring-offset-2 focus-visible:outline-none sm:left-6 sm:h-14 sm:w-14"
                                     aria-label="上一張精選文章"
                                 >
                                     <ChevronLeft aria-hidden className="h-7 w-7 stroke-[3]" />
@@ -129,7 +129,7 @@ export default function ArticleOverview() {
                                 <button
                                     type="button"
                                     onClick={() => changeSlide(1)}
-                                    className="absolute top-1/2 right-4 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-accent-yellow text-ink shadow-sm transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-surface focus-visible:ring-offset-2 focus-visible:outline-none sm:right-6 sm:h-14 sm:w-14"
+                                    className="absolute top-1/2 right-4 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-ink/15 bg-surface text-ink shadow-[var(--shadow-card)] transition-colors hover:bg-ink/5 focus-visible:ring-2 focus-visible:ring-surface focus-visible:ring-offset-2 focus-visible:outline-none sm:right-6 sm:h-14 sm:w-14"
                                     aria-label="下一張精選文章"
                                 >
                                     <ChevronRight aria-hidden className="h-7 w-7 stroke-[3]" />
@@ -151,7 +151,7 @@ export default function ArticleOverview() {
                                             className={twMerge(
                                                 "h-3 w-3 rounded-full border border-surface/50 transition-colors",
                                                 index === activeSlide
-                                                    ? "bg-accent-yellow"
+                                                    ? "bg-ink"
                                                     : "bg-surface/80 hover:bg-surface"
                                             )}
                                         />

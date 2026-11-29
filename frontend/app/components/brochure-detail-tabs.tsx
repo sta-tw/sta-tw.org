@@ -1,5 +1,6 @@
 "use client";
 
+import Button from "./button";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import {
@@ -112,36 +113,37 @@ export default function BrochureDetailTabs({
 
             <div className="mt-4 flex flex-wrap gap-2 sm:mt-5">
                 {downloadUrl ? (
-                    <a
-                        href={downloadUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-full bg-accent-yellow/75 px-3 font-sans text-sm font-medium whitespace-nowrap text-ink focus-ring transition-colors hover:bg-accent-yellow"
-                    >
-                        <Download aria-hidden className="h-4 w-4 shrink-0" />
-                        簡章下載
-                    </a>
+                    <Button asChild size="sm" className="shrink-0 gap-2 whitespace-nowrap">
+                        <a href={downloadUrl} target="_blank" rel="noopener noreferrer">
+                            <Download aria-hidden className="size-4 shrink-0" />
+                            簡章下載
+                        </a>
+                    </Button>
                 ) : (
-                    <button
+                    <Button
                         type="button"
+                        size="sm"
+                        variant="secondary"
                         disabled
                         title="目前沒有已上架的簡章檔案"
-                        className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-ink/10 px-3 font-sans text-sm font-medium whitespace-nowrap text-ink/50"
+                        className="shrink-0 gap-2 whitespace-nowrap"
                     >
-                        <Download aria-hidden className="h-4 w-4 shrink-0" />
+                        <Download aria-hidden className="size-4 shrink-0" />
                         尚未提供下載
-                    </button>
+                    </Button>
                 )}
                 {previewUrl ? (
-                    <a
-                        href={previewUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-ink/15 bg-surface px-3 font-sans text-sm font-medium whitespace-nowrap text-ink focus-ring transition-colors hover:bg-ink/5"
+                    <Button
+                        asChild
+                        size="sm"
+                        variant="secondary"
+                        className="shrink-0 gap-2 whitespace-nowrap"
                     >
-                        <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
-                        簡章預覽
-                    </a>
+                        <a href={previewUrl} target="_blank" rel="noopener noreferrer">
+                            <ExternalLink aria-hidden className="size-4 shrink-0" />
+                            簡章預覽
+                        </a>
+                    </Button>
                 ) : null}
                 {actions}
             </div>
@@ -474,15 +476,17 @@ function RegistrationTab({ brochure }: Pick<BrochureDetailTabsProps, "brochure">
                         Google 帳號授權程序。
                     </p>
                 </div>
-                <button
+                <Button
                     type="button"
+                    size="sm"
+                    variant={calendarAdded ? "secondary" : "primary"}
                     onClick={handleAddToCalendar}
                     disabled={busy}
-                    className="inline-flex h-10 w-fit shrink-0 cursor-pointer items-center gap-2 rounded-full bg-accent-yellow px-3.5 font-sans text-sm font-medium whitespace-nowrap text-ink focus-ring transition-colors hover:bg-accent-yellow-deep disabled:cursor-not-allowed disabled:opacity-60"
+                    className="w-fit shrink-0 gap-2 whitespace-nowrap"
                 >
-                    <CalendarPlus aria-hidden className="h-4 w-4 shrink-0" />
+                    <CalendarPlus aria-hidden className="size-4 shrink-0" />
                     {busy ? "處理中…" : calendarAdded ? "已新增至日曆" : "新增至日曆"}
-                </button>
+                </Button>
             </div>
 
             {feedback && (

@@ -237,7 +237,7 @@ export default function SupportTicketsView() {
                                         className={twMerge(
                                             "w-full border-l-4 px-4 py-4 text-left transition sm:px-5",
                                             selectedID === ticket.id
-                                                ? "border-accent-yellow-deep bg-accent-yellow-light"
+                                                ? "border-accent-green-strong bg-accent-green/50"
                                                 : "border-transparent hover:bg-ink/[0.025]"
                                         )}
                                     >

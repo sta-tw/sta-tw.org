@@ -256,7 +256,7 @@ export default function VerificationReviewView() {
                                         }}
                                         className={
                                             selectedID === request.id
-                                                ? "w-full border-l-4 border-accent-yellow-deep bg-accent-yellow-light px-4 py-4 text-left sm:px-5"
+                                                ? "w-full border-l-4 border-accent-green-strong bg-accent-green/50 px-4 py-4 text-left sm:px-5"
                                                 : "w-full border-l-4 border-transparent px-4 py-4 text-left transition hover:bg-ink/[0.025] sm:px-5"
                                         }
                                     >

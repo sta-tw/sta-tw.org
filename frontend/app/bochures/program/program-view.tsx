@@ -162,11 +162,10 @@ function InterestedButton({ identifier }: { identifier: string }) {
 
     return (
         <ToggleChip
-            tone="yellow"
             pressed={saved}
             onPressedChange={toggle}
             disabled={busy || status === "loading" || state.status === "loading"}
-            className="h-10 min-h-0 shrink-0 gap-2 px-3 text-sm whitespace-nowrap text-ink disabled:cursor-wait disabled:opacity-60 sm:text-sm"
+            className="h-10 min-h-0 shrink-0 gap-2 rounded-[var(--radius-control)] px-4 text-sm font-bold whitespace-nowrap text-ink disabled:cursor-wait disabled:opacity-60 sm:text-sm"
         >
             <Heart aria-hidden className={`h-4 w-4 shrink-0 ${saved ? "fill-current" : ""}`} />
             我對此學系有興趣

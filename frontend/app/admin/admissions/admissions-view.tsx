@@ -984,7 +984,7 @@ function BrochurePromptManager({ mfaCode }: { mfaCode: string }) {
                                             className={twMerge(
                                                 "flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-small)] border-l-4 px-3 py-2.5 text-left text-ink focus-ring transition-colors",
                                                 active
-                                                    ? "border-accent-yellow-deep bg-accent-yellow-light"
+                                                    ? "border-accent-green-strong bg-accent-green/50"
                                                     : "border-transparent hover:bg-ink/5"
                                             )}
                                         >
@@ -1846,7 +1846,7 @@ function BrochureUploadReviewDialog({
                                                                         "cursor-pointer rounded-[var(--radius-small)] border px-3 py-2 text-left font-sans text-sm text-ink focus-ring transition-colors",
                                                                         selectedProgramIndex ===
                                                                             index
-                                                                            ? "border-accent-yellow-deep bg-accent-yellow-light"
+                                                                            ? "border-accent-green-strong bg-accent-green/50"
                                                                             : "border-ink/15 bg-surface hover:border-ink/40"
                                                                     )}
                                                                     aria-pressed={
