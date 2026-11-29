@@ -1,9 +1,8 @@
 "use client";
 
-import { Plus, Search, TriangleAlert, X } from "lucide-react";
+import { Check, Plus, Search, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import Button from "../../components/button";
-import { Card } from "../../components/card";
 import ConfirmDialog from "../../components/confirm-dialog";
 import Field from "../../components/field";
 import IconButton from "../../components/icon-button";
@@ -11,9 +10,12 @@ import { Input } from "../../components/input";
 import { searchBrochurePrograms, type BrochureSearchProgram } from "../../lib/api/admissions";
 import {
     APPLICATION_BATCH_LIMIT,
+    CANDIDATE_NAME_MAX_LENGTH,
     createApplications,
+    isValidCandidateNumber,
     type Application
 } from "../../lib/api/applications";
+import { translateApplicationErrors } from "../../lib/application-errors";
 import { describeError } from "../../lib/describe-error";
 import { ErrorText, StatusText } from "../../components/status";
 import { useAction } from "../../lib/use-resource";
@@ -28,7 +30,20 @@ type SearchState =
 const programLabel = (program: BrochureSearchProgram) =>
     `${program.academic_year} 學年度 ${program.school_name} ${program.admission_program_name}`;
 
-/** Search brochures and register up to 50 programs as (locked) applications. */
+/** A picked program plus the 准考證號碼／考生姓名 typed for it. */
+interface Pick {
+    program: BrochureSearchProgram;
+    number: string;
+    name: string;
+}
+
+const isPickValid = (pick: Pick) =>
+    isValidCandidateNumber(pick.number) && pick.name.trim().length <= CANDIDATE_NAME_MAX_LENGTH;
+
+const fieldLabelClass = "font-sans text-sm font-medium text-ink";
+
+/** Search brochures and pick programs; each pick gets its 准考證號碼 (and
+ * optional 考生姓名) inline, and up to 50 are registered in one request. */
 export default function AddApplicationsForm({
     existing,
     onCreated
@@ -38,7 +53,7 @@ export default function AddApplicationsForm({
 }) {
     const [query, setQuery] = useState("");
     const [search, setSearch] = useState<SearchState | null>(null);
-    const [selected, setSelected] = useState<BrochureSearchProgram[]>([]);
+    const [picks, setPicks] = useState<Pick[]>([]);
     const { pending, error, run } = useAction();
     const submitting = pending !== null;
 
@@ -64,27 +79,48 @@ export default function AddApplicationsForm({
     }, [trimmed]);
 
     const applied = new Set(existing.map((item) => item.program_identifier));
-    const isSelected = (identifier: string) =>
-        selected.some((item) => item.program_identifier === identifier);
-    const full = selected.length >= APPLICATION_BATCH_LIMIT;
+    const isPicked = (identifier: string) =>
+        picks.some((pick) => pick.program.program_identifier === identifier);
+    const full = picks.length >= APPLICATION_BATCH_LIMIT;
     const visibleSearch = trimmed && search?.query === trimmed ? search : null;
+    const allValid = picks.length > 0 && picks.every(isPickValid);
+
+    function toggle(program: BrochureSearchProgram) {
+        setPicks((current) =>
+            current.some((pick) => pick.program.program_identifier === program.program_identifier)
+                ? current.filter(
+                      (pick) => pick.program.program_identifier !== program.program_identifier
+                  )
+                : [...current, { program, number: "", name: "" }]
+        );
+    }
+
+    function update(identifier: string, patch: Partial<Pick>) {
+        setPicks((current) =>
+            current.map((pick) =>
+                pick.program.program_identifier === identifier ? { ...pick, ...patch } : pick
+            )
+        );
+    }
 
     const submit = () =>
-        run(async () => {
-            const { data } = await createApplications(
-                selected.map((item) => item.program_identifier)
-            );
-            onCreated(data);
-            setSelected([]);
-            setQuery("");
-        });
+        run(() =>
+            translateApplicationErrors(async () => {
+                const { data } = await createApplications(
+                    picks.map((pick) => ({
+                        program_identifier: pick.program.program_identifier,
+                        candidate_number: pick.number,
+                        candidate_name: pick.name
+                    }))
+                );
+                onCreated(data);
+                setPicks([]);
+                setQuery("");
+            })
+        );
 
     return (
-        <Card
-            title="新增你報考的校系"
-            description={`搜尋並勾選你申請的校系，一次最多 ${APPLICATION_BATCH_LIMIT} 個。`}
-            className="flex flex-col gap-5"
-        >
+        <div className="flex flex-col gap-4">
             <Field label="搜尋校系">
                 <div className="relative">
                     <Search
@@ -115,7 +151,7 @@ export default function AddApplicationsForm({
                     >
                         {visibleSearch.results.map((program) => {
                             const alreadyApplied = applied.has(program.program_identifier);
-                            const picked = isSelected(program.program_identifier);
+                            const picked = isPicked(program.program_identifier);
                             return (
                                 <li
                                     key={program.program_identifier}
@@ -133,13 +169,20 @@ export default function AddApplicationsForm({
                                             type="button"
                                             variant="secondary"
                                             size="sm"
-                                            className="shrink-0 gap-1 px-3"
-                                            disabled={picked || full}
-                                            onClick={() =>
-                                                setSelected((items) => [...items, program])
+                                            aria-pressed={picked}
+                                            className={
+                                                picked
+                                                    ? "shrink-0 gap-1 border-transparent bg-accent-green px-3 hover:bg-accent-green-strong"
+                                                    : "shrink-0 gap-1 px-3"
                                             }
+                                            disabled={!picked && (full || submitting)}
+                                            onClick={() => toggle(program)}
                                         >
-                                            <Plus aria-hidden className="size-4" />
+                                            {picked ? (
+                                                <Check aria-hidden className="size-4" />
+                                            ) : (
+                                                <Plus aria-hidden className="size-4" />
+                                            )}
                                             {picked ? "已加入" : "加入"}
                                         </Button>
                                     )}
@@ -149,57 +192,101 @@ export default function AddApplicationsForm({
                     </ul>
                 ))}
 
-            {selected.length > 0 && (
+            {picks.length > 0 && (
                 <section aria-labelledby="selected-programs-title" className="flex flex-col gap-3">
                     <h3
                         id="selected-programs-title"
                         className="font-sans text-base font-medium text-ink"
                     >
-                        已選擇 {selected.length} / {APPLICATION_BATCH_LIMIT}
+                        已選擇 {picks.length} / {APPLICATION_BATCH_LIMIT}
                     </h3>
                     <ul className="flex flex-col gap-2">
-                        {selected.map((program) => (
-                            <li
-                                key={program.program_identifier}
-                                className="flex items-center gap-2 rounded-[var(--radius-control)] bg-accent-green/40 py-1 pr-1 pl-4"
-                            >
-                                <span className="min-w-0 flex-1 font-sans text-base break-words text-ink">
-                                    {programLabel(program)}
-                                </span>
-                                <IconButton
-                                    type="button"
-                                    label={`移除 ${programLabel(program)}`}
-                                    icon={<X className="size-4" />}
-                                    className="size-10 shrink-0 hover:bg-ink/5"
-                                    onClick={() =>
-                                        setSelected((items) =>
-                                            items.filter(
-                                                (item) =>
-                                                    item.program_identifier !==
-                                                    program.program_identifier
-                                            )
-                                        )
-                                    }
-                                />
-                            </li>
-                        ))}
+                        {picks.map((pick) => {
+                            const id = pick.program.program_identifier;
+                            const label = programLabel(pick.program);
+                            const invalid =
+                                pick.number.trim() !== "" && !isValidCandidateNumber(pick.number);
+                            return (
+                                <li
+                                    key={id}
+                                    className="flex flex-col gap-3 rounded-[var(--radius-control)] bg-accent-green/40 p-3 sm:p-4"
+                                >
+                                    <div className="flex items-start gap-2">
+                                        <span className="min-w-0 flex-1 pt-1.5 font-sans text-base font-medium break-words text-ink">
+                                            {label}
+                                        </span>
+                                        <IconButton
+                                            type="button"
+                                            label={`移除 ${label}`}
+                                            icon={<X className="size-4" />}
+                                            disabled={submitting}
+                                            className="size-9 shrink-0 hover:bg-ink/5"
+                                            onClick={() => toggle(pick.program)}
+                                        />
+                                    </div>
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                        <div className="flex flex-col gap-1.5">
+                                            <label
+                                                className={fieldLabelClass}
+                                                htmlFor={`new-candidate-${id}`}
+                                            >
+                                                准考證號碼
+                                            </label>
+                                            <Input
+                                                id={`new-candidate-${id}`}
+                                                value={pick.number}
+                                                placeholder="輸入准考證號碼"
+                                                autoComplete="off"
+                                                required
+                                                maxLength={64}
+                                                aria-invalid={invalid || undefined}
+                                                onChange={(event) =>
+                                                    update(id, { number: event.target.value })
+                                                }
+                                            />
+                                        </div>
+                                        <div className="flex flex-col gap-1.5">
+                                            <label
+                                                className={fieldLabelClass}
+                                                htmlFor={`new-candidate-name-${id}`}
+                                            >
+                                                考生姓名
+                                                <span className="ml-1 font-normal text-copy-muted">
+                                                    （選填）
+                                                </span>
+                                            </label>
+                                            <Input
+                                                id={`new-candidate-name-${id}`}
+                                                value={pick.name}
+                                                placeholder="輸入准考證上的姓名"
+                                                autoComplete="name"
+                                                maxLength={CANDIDATE_NAME_MAX_LENGTH}
+                                                onChange={(event) =>
+                                                    update(id, { name: event.target.value })
+                                                }
+                                            />
+                                        </div>
+                                    </div>
+                                </li>
+                            );
+                        })}
                     </ul>
                     <p className="flex items-start gap-2 font-sans text-sm text-copy-muted">
                         <TriangleAlert
                             aria-hidden
                             className="mt-0.5 size-4 shrink-0 text-accent-yellow-strong"
                         />
-                        送出後申請校系會立即鎖定，之後無法自行修改或刪除；如有錯誤需聯絡客服處理。
+                        送出後准考證號碼會鎖定，之後需送出更正申請才能修改。
                     </p>
                     <div className="flex flex-wrap items-center gap-4">
                         <ConfirmDialog
                             trigger={
-                                <Button disabled={submitting} size="base">
-                                    {submitting ? "送出中…" : `送出 ${selected.length} 個校系`}
+                                <Button disabled={submitting || !allValid} size="base">
+                                    {submitting ? "送出中…" : `送出 ${picks.length} 個校系`}
                                 </Button>
                             }
                             title="確認送出申請校系？"
-                            description={`將登記 ${selected.length} 個校系。送出後會立即鎖定，無法自行修改或刪除，請再次確認選擇正確。`}
+                            description={`將登記 ${picks.length} 個校系及准考證號碼。送出後准考證號碼會鎖定，請再次確認填寫正確。`}
                             confirmLabel="確認送出"
                             tone="primary"
                             onConfirm={submit}
@@ -208,6 +295,6 @@ export default function AddApplicationsForm({
                     </div>
                 </section>
             )}
-        </Card>
+        </div>
     );
 }

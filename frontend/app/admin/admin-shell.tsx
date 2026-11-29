@@ -32,6 +32,7 @@ const fullNavItems = [
     { href: "/admin/admissions/contributions", label: "資料回報" },
     { href: "/admin/policies", label: "條款維護" },
     { href: "/admin/advertising", label: "廣告中心" },
+    { href: "/admin/applications", label: "交叉查榜" },
     { href: "/admin/users", label: "使用者" },
     { href: "/admin/audit-log", label: "稽核紀錄" }
 ];

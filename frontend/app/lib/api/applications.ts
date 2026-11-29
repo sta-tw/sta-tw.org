@@ -16,6 +16,8 @@ export interface Application {
     candidate_number_last4?: string;
     /** 1-based 志願序, when the application has been ranked. */
     preference_rank?: number;
+    /** True while a 准考證更正申請 is waiting for an admin. */
+    pending_correction?: boolean;
 }
 
 /** "115 學年度 國立臺灣大學 資訊工程學系" */
@@ -33,13 +35,89 @@ export function listApplications(options?: { signal?: AbortSignal }) {
     });
 }
 
-/** POST /api/v1/applications — creates confirmed (locked) applications;
- * student identity only. */
-export function createApplications(programIdentifiers: string[]) {
+/** results.NormalizeCandidateNumber */
+export const CANDIDATE_NUMBER_PATTERN = /^[A-Za-z0-9_-]{4,64}$/;
+
+export const isValidCandidateNumber = (value: string) =>
+    CANDIDATE_NUMBER_PATTERN.test(value.trim());
+
+/** results.NormalizeCandidateName caps names at 100 characters. */
+export const CANDIDATE_NAME_MAX_LENGTH = 100;
+
+export interface NewApplicationItem {
+    program_identifier: string;
+    candidate_number: string;
+    candidate_name?: string;
+}
+
+/** POST /api/v1/applications — creates confirmed (locked) applications with
+ * their 准考證號碼 in one transaction; student identity only. A blank
+ * candidate_name is left out. */
+export function createApplications(items: NewApplicationItem[]) {
     return apiFetch<{ data: Application[] }>("/api/v1/applications", {
         method: "POST",
-        body: { program_identifiers: programIdentifiers }
+        body: {
+            items: items.map(({ program_identifier, candidate_number, candidate_name }) => ({
+                program_identifier,
+                candidate_number: candidate_number.trim(),
+                ...(candidate_name?.trim() ? { candidate_name: candidate_name.trim() } : {})
+            }))
+        }
     });
+}
+
+/** DELETE /api/v1/applications/{applicationID} — 409 application_in_use
+ * once results or willingness data reference it; responds 204. */
+export function deleteApplication(applicationID: string) {
+    return apiFetch<void>(`/api/v1/applications/${encodeURIComponent(applicationID)}`, {
+        method: "DELETE"
+    });
+}
+
+export type CorrectionStatus = "pending" | "approved" | "rejected";
+
+/** results.Correction (student view) — never echoes the full number/name. */
+export interface ApplicationCorrection {
+    id: string;
+    status: CorrectionStatus;
+    candidate_number_last4: string;
+    candidate_name_set: boolean;
+    reason: string;
+    review_reason?: string;
+    created_at: string;
+    reviewed_at?: string;
+}
+
+/** GET /api/v1/applications/{applicationID}/corrections — newest first. */
+export function listApplicationCorrections(
+    applicationID: string,
+    options?: { signal?: AbortSignal }
+) {
+    return apiFetch<{ data: ApplicationCorrection[] }>(
+        `/api/v1/applications/${encodeURIComponent(applicationID)}/corrections`,
+        { signal: options?.signal }
+    );
+}
+
+/** POST /api/v1/applications/{applicationID}/corrections — 409
+ * correction_pending while one is open, candidate_number_not_set when the
+ * number should simply be filled in instead. */
+export function requestApplicationCorrection(
+    applicationID: string,
+    input: { candidate_number: string; candidate_name?: string; reason: string }
+) {
+    const name = input.candidate_name?.trim();
+    return apiFetch<{ data: ApplicationCorrection }>(
+        `/api/v1/applications/${encodeURIComponent(applicationID)}/corrections`,
+        {
+            method: "POST",
+            body: {
+                candidate_number: input.candidate_number.trim(),
+                ...(name ? { candidate_name: name } : {}),
+                reason: input.reason.trim()
+            }
+        }
+    );
 }
 
 export type ResultStatus = "admitted" | "waitlisted" | "rejected" | "unknown";
@@ -101,18 +179,20 @@ export function listApplicationInquiries(
     );
 }
 
-/** PUT /api/v1/applications/{applicationID}/candidate-number — stores the
- * candidate number and name; responds 204 without returning either value. */
+/** PUT /api/v1/applications/{applicationID}/candidate-number — fills in a
+ * missing candidate number (and optional name) once; 409
+ * candidate_number_locked when one is already set. Responds 204. */
 export function setCandidateNumber(
     applicationID: string,
     candidateNumber: string,
-    candidateName: string
+    candidateName?: string
 ) {
+    const name = candidateName?.trim();
     return apiFetch<void>(
         `/api/v1/applications/${encodeURIComponent(applicationID)}/candidate-number`,
         {
             method: "PUT",
-            body: { candidate_number: candidateNumber, candidate_name: candidateName }
+            body: { candidate_number: candidateNumber, ...(name ? { candidate_name: name } : {}) }
         }
     );
 }

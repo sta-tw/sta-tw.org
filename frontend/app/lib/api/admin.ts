@@ -462,6 +462,96 @@ export function archiveForumPost(postId: string, mfaCode?: string) {
     });
 }
 
+/** applications_corrections review queue — /api/v1/admin/applications/corrections. */
+export type AdminCorrectionStatus = "pending" | "approved" | "rejected";
+
+/** Full candidate numbers/names are decrypted for admins only. */
+export interface AdminApplicationCorrection {
+    id: string;
+    status: AdminCorrectionStatus;
+    username: string;
+    academic_year: number;
+    school_name: string;
+    program_name: string;
+    program_identifier: string;
+    current_candidate_number: string;
+    current_candidate_name?: string;
+    requested_candidate_number: string;
+    requested_candidate_name?: string;
+    reason: string;
+    review_reason?: string;
+    created_at: string;
+    reviewed_at?: string;
+}
+
+export interface ApplicationReviewInput {
+    approved: boolean;
+    /** Required (≤2000) when rejecting. */
+    reason: string;
+}
+
+/** GET /api/v1/admin/applications/corrections — defaults to pending, 50 per page. */
+export function listApplicationCorrections(
+    filter: { status?: AdminCorrectionStatus; limit?: number; offset?: number } = {},
+    mfaCode?: string
+) {
+    return apiFetch<{
+        data: AdminApplicationCorrection[];
+        meta: { limit: number; offset: number; count: number };
+    }>("/api/v1/admin/applications/corrections", {
+        query: { status: filter.status, limit: filter.limit, offset: filter.offset },
+        headers: mfaHeader(mfaCode)
+    });
+}
+
+/** POST .../corrections/{id}/review — approving applies the new number in
+ * the same transaction; 409 invalid_status unless still pending. */
+export function reviewApplicationCorrection(
+    correctionId: string,
+    input: ApplicationReviewInput,
+    mfaCode?: string
+) {
+    return apiFetch<{ data: AdminApplicationCorrection }>(
+        `/api/v1/admin/applications/corrections/${encodeURIComponent(correctionId)}/review`,
+        { method: "POST", body: input, headers: mfaHeader(mfaCode) }
+    );
+}
+
+/** applications.ServiceTicket — a student's request to add a 校系 after
+ * the locked submission. username/school_name/program_name are newer
+ * fields the backend may not send yet. */
+export interface ApplicationServiceTicket {
+    id: string;
+    program_identifier: string;
+    reason: string;
+    status: string;
+    created_at: string;
+    username?: string;
+    school_name?: string;
+    program_name?: string;
+    academic_year?: number;
+}
+
+/** GET /api/v1/admin/applications/service-tickets — open tickets only. */
+export function listApplicationServiceTickets(mfaCode?: string) {
+    return apiFetch<{ data: ApplicationServiceTicket[] }>(
+        "/api/v1/admin/applications/service-tickets",
+        { headers: mfaHeader(mfaCode) }
+    );
+}
+
+/** POST .../service-tickets/{ticketID}/review */
+export function reviewApplicationServiceTicket(
+    ticketId: string,
+    input: ApplicationReviewInput,
+    mfaCode?: string
+) {
+    return apiFetch<{ data: ApplicationServiceTicket }>(
+        `/api/v1/admin/applications/service-tickets/${encodeURIComponent(ticketId)}/review`,
+        { method: "POST", body: input, headers: mfaHeader(mfaCode) }
+    );
+}
+
 function mfaHeader(code?: string): Record<string, string> | undefined {
     return code ? { "X-MFA-Code": code } : undefined;
 }

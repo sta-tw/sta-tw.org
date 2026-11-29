@@ -17,25 +17,33 @@ import {
     verticalListSortingStrategy
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Pencil, X } from "lucide-react";
-import { useCallback, useState } from "react";
+import { GripVertical, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { twMerge } from "tailwind-merge";
 import Button from "../../components/button";
+import ConfirmDialog from "../../components/confirm-dialog";
 import IconButton from "../../components/icon-button";
-import { Input } from "../../components/input";
+import { Input, Textarea } from "../../components/input";
 import Select from "../../components/select";
 import { ErrorText, StatusText } from "../../components/status";
 import {
+    CANDIDATE_NAME_MAX_LENGTH,
+    deleteApplication,
     getApplicationResult,
+    isValidCandidateNumber,
+    listApplicationCorrections,
     listApplicationInquiries,
+    requestApplicationCorrection,
     setApplicationPreferences,
     setCandidateNumber,
     setWillingness,
     WILLINGNESS_VALUES,
     willingnessLabels,
-    type Application
+    type Application,
+    type ApplicationCorrection
 } from "../../lib/api/applications";
 import { ApiError } from "../../lib/api/types";
+import { translateApplicationErrors } from "../../lib/application-errors";
 import { formatDateTime } from "../../lib/format";
 import { useAction, useResource } from "../../lib/use-resource";
 
@@ -45,10 +53,18 @@ const willingnessOptions = [...WILLINGNESS_VALUES].reverse().map((value) => ({
 }));
 
 const rowClass =
-    "flex items-stretch gap-3 rounded-[var(--radius-panel)] border border-ink/10 bg-surface p-3 sm:gap-4 sm:p-4";
+    "flex flex-col gap-3 rounded-[var(--radius-panel)] border border-ink/10 bg-surface p-3 sm:p-4";
 
 const badgeClass =
-    "flex w-12 shrink-0 items-center justify-center rounded-[var(--radius-control)] font-sans font-medium text-ink";
+    "flex min-h-12 w-10 shrink-0 sm:w-12 items-center justify-center rounded-[var(--radius-control)] font-sans font-medium text-ink";
+
+const pillClass =
+    "shrink-0 rounded-full bg-accent-yellow px-3 py-1 font-sans text-sm font-medium text-ink";
+
+const fieldLabelClass = "font-sans text-sm font-medium text-ink";
+
+/** results correction reason: 1..500 characters. */
+const CORRECTION_REASON_MAX_LENGTH = 500;
 
 const nameOf = (application: Application) =>
     `${application.school_name} ${application.program_name}`;
@@ -129,6 +145,33 @@ export default function PreferenceList({
         }
     }
 
+    function removed(application: Application) {
+        const remainingRanked = ranked.filter((item) => item.id !== application.id);
+        const ranks = new Map(remainingRanked.map((item, index) => [item.id, index + 1]));
+        onChange(
+            applications
+                .filter((item) => item.id !== application.id)
+                .map((item) =>
+                    ranks.has(item.id) ? { ...item, preference_rank: ranks.get(item.id) } : item
+                )
+        );
+        if (application.preference_rank !== undefined && remainingRanked.length > 0) {
+            // Close the gap the deleted row left; ranks stay relative even if
+            // this fails, so the next reorder simply retries.
+            setApplicationPreferences(remainingRanked.map((item) => item.id)).catch(
+                () => undefined
+            );
+        }
+    }
+
+    function correctionRequested(application: Application) {
+        onChange(
+            applications.map((item) =>
+                item.id === application.id ? { ...item, pending_correction: true } : item
+            )
+        );
+    }
+
     return (
         <div className="flex flex-col gap-3">
             {ranked.length > 1 && (
@@ -153,7 +196,8 @@ export default function PreferenceList({
                                 application={application}
                                 rank={index + 1}
                                 sortable={ranked.length > 1}
-                                onNumberSaved={(last4) => numberSaved(application, last4)}
+                                onCorrectionRequested={() => correctionRequested(application)}
+                                onDeleted={() => removed(application)}
                             />
                         ))}
                     </ol>
@@ -162,21 +206,12 @@ export default function PreferenceList({
             {unranked.length > 0 && (
                 <ul aria-label="尚未填寫准考證號碼" className="flex flex-col gap-3">
                     {unranked.map((application) => (
-                        <li
+                        <UnrankedRow
                             key={application.id}
-                            className="flex flex-col gap-4 rounded-[var(--radius-panel)] border border-dashed border-accent-yellow-deep bg-surface p-4 sm:p-5"
-                        >
-                            <div className="flex items-start justify-between gap-3">
-                                <ProgramName application={application} />
-                                <span className="shrink-0 rounded-full bg-accent-yellow px-3 py-1 font-sans text-sm font-medium text-ink">
-                                    待填准考證
-                                </span>
-                            </div>
-                            <CandidateNumberForm
-                                application={application}
-                                onSaved={(last4) => numberSaved(application, last4)}
-                            />
-                        </li>
+                            application={application}
+                            onNumberSaved={(last4) => numberSaved(application, last4)}
+                            onDeleted={() => removed(application)}
+                        />
                     ))}
                 </ul>
             )}
@@ -195,16 +230,72 @@ function ProgramName({ application }: { application: Application }) {
     );
 }
 
+/** Delete action for one row: the parent shows `error` wherever it fits. */
+function useDeleteApplication(application: Application, onDeleted: () => void) {
+    const { pending, error, run } = useAction();
+    const button = (
+        <ConfirmDialog
+            trigger={
+                <IconButton
+                    label={`刪除「${nameOf(application)}」`}
+                    icon={<Trash2 className="size-4" />}
+                    disabled={pending !== null}
+                    className="size-9 shrink-0 text-copy-muted hover:bg-ink/5 hover:text-danger"
+                />
+            }
+            title="刪除這個校系？"
+            description="刪除後需重新新增才能參與交叉查榜。"
+            confirmLabel="刪除"
+            onConfirm={() =>
+                void run(() =>
+                    translateApplicationErrors(async () => {
+                        await deleteApplication(application.id);
+                        onDeleted();
+                    })
+                )
+            }
+        />
+    );
+    return { button, error };
+}
+
+function UnrankedRow({
+    application,
+    onNumberSaved,
+    onDeleted
+}: {
+    application: Application;
+    onNumberSaved: (last4: string) => void;
+    onDeleted: () => void;
+}) {
+    const remove = useDeleteApplication(application, onDeleted);
+    return (
+        <li className="flex flex-col gap-4 rounded-[var(--radius-panel)] border border-dashed border-accent-yellow-deep bg-surface p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+                <ProgramName application={application} />
+                <div className="flex shrink-0 items-center gap-1">
+                    <span className={pillClass}>待填准考證</span>
+                    {remove.button}
+                </div>
+            </div>
+            <ErrorText>{remove.error}</ErrorText>
+            <CandidateNumberForm application={application} onSaved={onNumberSaved} />
+        </li>
+    );
+}
+
 function RankedRow({
     application,
     rank,
     sortable,
-    onNumberSaved
+    onCorrectionRequested,
+    onDeleted
 }: {
     application: Application;
     rank: number;
     sortable: boolean;
-    onNumberSaved: (last4: string) => void;
+    onCorrectionRequested: () => void;
+    onDeleted: () => void;
 }) {
     const {
         attributes,
@@ -215,7 +306,26 @@ function RankedRow({
         transition,
         isDragging
     } = useSortable({ id: application.id, disabled: !sortable });
-    const [editing, setEditing] = useState(false);
+    const [correcting, setCorrecting] = useState(false);
+    const [history, setHistory] = useState<ApplicationCorrection[] | null>(null);
+    const remove = useDeleteApplication(application, onDeleted);
+    const pendingCorrection = application.pending_correction === true;
+    const needsHistory = correcting || pendingCorrection;
+
+    useEffect(() => {
+        if (!needsHistory || history) return;
+        const controller = new AbortController();
+        listApplicationCorrections(application.id, { signal: controller.signal }).then(
+            ({ data }) => setHistory(data),
+            // The history only adds context; the row works without it.
+            () => undefined
+        );
+        return () => controller.abort();
+    }, [application.id, history, needsHistory]);
+
+    const latest = history?.[0];
+    const rejected =
+        !pendingCorrection && latest?.status === "rejected" && latest.review_reason ? latest : null;
 
     return (
         <li
@@ -223,54 +333,184 @@ function RankedRow({
             style={{ transform: CSS.Transform.toString(transform), transition }}
             className={twMerge(rowClass, isDragging && "relative z-10 shadow-[var(--shadow-card)]")}
         >
-            {sortable && (
-                <button
-                    ref={setActivatorNodeRef}
-                    type="button"
-                    {...attributes}
-                    {...listeners}
-                    aria-label={`調整「${nameOf(application)}」的志願序，目前第 ${rank} 志願`}
-                    aria-describedby="preference-drag-hint"
-                    className="-ml-1 flex w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-[var(--radius-small)] text-copy-muted focus-ring hover:text-ink active:cursor-grabbing"
+            <div className="flex flex-wrap items-stretch gap-x-2 gap-y-3 sm:gap-x-4">
+                {sortable && (
+                    <button
+                        ref={setActivatorNodeRef}
+                        type="button"
+                        {...attributes}
+                        {...listeners}
+                        aria-label={`調整「${nameOf(application)}」的志願序，目前第 ${rank} 志願`}
+                        aria-describedby="preference-drag-hint"
+                        className="-ml-1 flex w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-[var(--radius-small)] text-copy-muted focus-ring hover:text-ink active:cursor-grabbing"
+                    >
+                        <GripVertical aria-hidden className="size-5" />
+                    </button>
+                )}
+                <span
+                    aria-label={`第 ${rank} 志願`}
+                    className={twMerge(badgeClass, "bg-accent-green text-xl")}
                 >
-                    <GripVertical aria-hidden className="size-5" />
-                </button>
-            )}
-            <span
-                aria-label={`第 ${rank} 志願`}
-                className={twMerge(badgeClass, "bg-accent-green text-xl")}
-            >
-                {rank}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div className="min-w-0">
+                    {rank}
+                </span>
+                <div className="min-w-0 flex-1 basis-0 self-center">
                     <ProgramName application={application} />
-                    <p className="mt-1 flex items-center gap-1 font-sans text-sm text-copy-muted">
-                        准考證號碼：末四碼 {application.candidate_number_last4}
-                        <IconButton
-                            label={editing ? "取消修改准考證號碼" : "修改准考證號碼"}
-                            icon={
-                                editing ? <X className="size-4" /> : <Pencil className="size-4" />
-                            }
-                            className="size-8 hover:bg-ink/5 hover:text-ink"
-                            onClick={() => setEditing((value) => !value)}
-                        />
-                    </p>
-                    {editing && (
-                        <div className="mt-2">
-                            <CandidateNumberForm
-                                application={application}
-                                onSaved={(last4) => {
-                                    setEditing(false);
-                                    onNumberSaved(last4);
-                                }}
-                            />
-                        </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 font-sans text-sm text-copy-muted">
+                        <span>准考證號碼：末四碼 {application.candidate_number_last4}</span>
+                        {pendingCorrection ? (
+                            <span className={twMerge(pillClass, "py-0.5")}>更正申請審核中</span>
+                        ) : (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="h-8 px-3"
+                                aria-expanded={correcting}
+                                onClick={() => setCorrecting((value) => !value)}
+                            >
+                                {correcting ? "取消更正" : "申請更正"}
+                            </Button>
+                        )}
+                    </div>
+                    {pendingCorrection && latest?.status === "pending" && (
+                        <p className="mt-1 font-sans text-xs text-copy-muted">
+                            {formatDateTime(latest.created_at)} 送出，新號碼末四碼{" "}
+                            {latest.candidate_number_last4}
+                        </p>
+                    )}
+                    {rejected && (
+                        <p className="mt-1 font-sans text-sm break-words text-danger">
+                            上次更正申請已退回：{rejected.review_reason}
+                        </p>
                     )}
                 </div>
-                <WillingnessControl applicationID={application.id} />
+                <div className="flex w-full items-start gap-2 lg:w-auto">
+                    <WillingnessControl applicationID={application.id} />
+                    <div className="flex h-12 shrink-0 items-center">{remove.button}</div>
+                </div>
             </div>
+            <ErrorText>{remove.error}</ErrorText>
+            {correcting && !pendingCorrection && (
+                <CorrectionForm
+                    application={application}
+                    onCancel={() => setCorrecting(false)}
+                    onSubmitted={(correction) => {
+                        setHistory((items) => [correction, ...(items ?? [])]);
+                        setCorrecting(false);
+                        onCorrectionRequested();
+                    }}
+                />
+            )}
         </li>
+    );
+}
+
+/** 准考證更正申請: the number is locked, so changes go to an admin. */
+function CorrectionForm({
+    application,
+    onCancel,
+    onSubmitted
+}: {
+    application: Application;
+    onCancel: () => void;
+    onSubmitted: (correction: ApplicationCorrection) => void;
+}) {
+    const [number, setNumber] = useState("");
+    const [candidateName, setCandidateName] = useState("");
+    const [reason, setReason] = useState("");
+    const { pending, error, run } = useAction();
+    const numberInvalid = number.trim() !== "" && !isValidCandidateNumber(number);
+    const trimmedReason = reason.trim();
+    const valid =
+        isValidCandidateNumber(number) &&
+        candidateName.trim().length <= CANDIDATE_NAME_MAX_LENGTH &&
+        trimmedReason.length > 0 &&
+        trimmedReason.length <= CORRECTION_REASON_MAX_LENGTH;
+
+    function submit(event: React.FormEvent) {
+        event.preventDefault();
+        void run(() =>
+            translateApplicationErrors(async () => {
+                const { data } = await requestApplicationCorrection(application.id, {
+                    candidate_number: number,
+                    candidate_name: candidateName,
+                    reason
+                });
+                onSubmitted(data);
+            })
+        );
+    }
+
+    return (
+        <form
+            onSubmit={submit}
+            aria-label={`「${nameOf(application)}」准考證更正申請`}
+            className="flex flex-col gap-3 border-t border-ink/10 pt-3"
+        >
+            <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                    <label className={fieldLabelClass} htmlFor={`correction-${application.id}`}>
+                        新的准考證號碼
+                    </label>
+                    <Input
+                        id={`correction-${application.id}`}
+                        value={number}
+                        placeholder="輸入正確的准考證號碼"
+                        autoComplete="off"
+                        required
+                        maxLength={64}
+                        aria-invalid={numberInvalid || undefined}
+                        onChange={(event) => setNumber(event.target.value)}
+                    />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                    <label
+                        className={fieldLabelClass}
+                        htmlFor={`correction-name-${application.id}`}
+                    >
+                        考生姓名
+                        <span className="ml-1 font-normal text-copy-muted">（選填）</span>
+                    </label>
+                    <Input
+                        id={`correction-name-${application.id}`}
+                        value={candidateName}
+                        placeholder="輸入准考證上的姓名"
+                        autoComplete="name"
+                        maxLength={CANDIDATE_NAME_MAX_LENGTH}
+                        onChange={(event) => setCandidateName(event.target.value)}
+                    />
+                </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+                <label className={fieldLabelClass} htmlFor={`correction-reason-${application.id}`}>
+                    更正原因
+                </label>
+                <Textarea
+                    id={`correction-reason-${application.id}`}
+                    value={reason}
+                    placeholder="例如：填寫時打錯一碼"
+                    required
+                    maxLength={CORRECTION_REASON_MAX_LENGTH}
+                    className="min-h-24"
+                    onChange={(event) => setReason(event.target.value)}
+                />
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+                <Button type="submit" size="sm" disabled={pending !== null || !valid}>
+                    {pending ? "送出中…" : "送出更正申請"}
+                </Button>
+                <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={pending !== null}
+                    onClick={onCancel}
+                >
+                    取消
+                </Button>
+            </div>
+            <ErrorText>{error}</ErrorText>
+        </form>
     );
 }
 
@@ -291,7 +531,12 @@ function CandidateNumberForm({
     async function submit(event: React.FormEvent) {
         event.preventDefault();
         setSubmitted(false);
-        if (await run(() => setCandidateNumber(application.id, trimmed, trimmedName))) {
+        const saved = await run(() =>
+            translateApplicationErrors(() =>
+                setCandidateNumber(application.id, trimmed, trimmedName)
+            )
+        );
+        if (saved) {
             setValue("");
             setCandidateName("");
             setSubmitted(true);
@@ -315,9 +560,10 @@ function CandidateNumberForm({
                         placeholder="輸入准考證號碼"
                         autoComplete="off"
                         required
-                        minLength={4}
                         maxLength={64}
-                        pattern="[A-Za-z0-9_\-]{4,64}"
+                        aria-invalid={
+                            (trimmed !== "" && !isValidCandidateNumber(trimmed)) || undefined
+                        }
                         onChange={(event) => {
                             setValue(event.target.value);
                             setSubmitted(false);
@@ -330,14 +576,14 @@ function CandidateNumberForm({
                         htmlFor={`candidate-name-${application.id}`}
                     >
                         考生姓名
+                        <span className="ml-1 font-normal text-copy-muted">（選填）</span>
                     </label>
                     <Input
                         id={`candidate-name-${application.id}`}
                         value={candidateName}
                         placeholder="輸入准考證上的姓名"
                         autoComplete="name"
-                        required
-                        maxLength={100}
+                        maxLength={CANDIDATE_NAME_MAX_LENGTH}
                         onChange={(event) => {
                             setCandidateName(event.target.value);
                             setSubmitted(false);
@@ -350,17 +596,14 @@ function CandidateNumberForm({
                     className="w-full px-6 sm:w-auto"
                     disabled={
                         pending !== null ||
-                        trimmed.length < 4 ||
-                        !trimmedName ||
-                        trimmedName.length > 100
+                        !isValidCandidateNumber(trimmed) ||
+                        trimmedName.length > CANDIDATE_NAME_MAX_LENGTH
                     }
                 >
                     {pending ? "送出中…" : "送出"}
                 </Button>
             </div>
-            <StatusText tone="success">
-                {submitted ? "准考證號碼與考生姓名已送出。" : null}
-            </StatusText>
+            <StatusText tone="success">{submitted ? "准考證號碼已送出。" : null}</StatusText>
             <ErrorText>{error}</ErrorText>
         </form>
     );

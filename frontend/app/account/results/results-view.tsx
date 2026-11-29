@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { useId, type ReactNode } from "react";
 import Button from "../../components/button";
-import { EmptyState, Resource } from "../../components/status";
-import { listApplications } from "../../lib/api/applications";
+import { Resource } from "../../components/status";
+import { APPLICATION_BATCH_LIMIT, listApplications } from "../../lib/api/applications";
 import { useResource } from "../../lib/use-resource";
 import AccountPage from "../account-page";
 import { isVerificationRequired, VerificationRequired } from "../verification-required";
@@ -22,7 +23,12 @@ export default function ResultsView() {
             title="交叉查榜登記"
             description="登記你報考的校系與准考證號碼，放榜後就能交叉比對名次、填寫報到意願。"
             actions={
-                <Button asChild variant="secondary" size="base" className="gap-2">
+                <Button
+                    asChild
+                    variant="secondary"
+                    size="base"
+                    className="shrink-0 gap-2 self-center"
+                >
                     <Link href="/account/results/lookup/">
                         查看查榜結果
                         <ArrowRight aria-hidden className="size-4" />
@@ -41,40 +47,85 @@ export default function ResultsView() {
             >
                 {(applications) => (
                     <>
-                        <AddApplicationsForm
-                            existing={applications}
-                            onCreated={(created) => setData((items) => [...items, ...created])}
-                        />
-                        <section
-                            aria-labelledby="applications-title"
-                            className="flex flex-col gap-4"
+                        <StepCard
+                            step={1}
+                            title="新增報考校系"
+                            description={`搜尋並加入校系，填好准考證號碼後送出，一次最多 ${APPLICATION_BATCH_LIMIT} 個。`}
                         >
-                            <div>
-                                <h2
-                                    id="applications-title"
-                                    className="font-sans text-2xl font-medium text-ink"
-                                >
-                                    報考校系清單及志願序
-                                </h2>
-                                <p className="mt-1 font-sans text-base text-copy-muted">
-                                    填寫准考證號碼後才能參與交叉查榜，並排列你的志願序。
-                                </p>
-                            </div>
+                            <AddApplicationsForm
+                                existing={applications}
+                                onCreated={(created) => setData((items) => [...items, ...created])}
+                            />
+                        </StepCard>
+                        <StepCard
+                            step={2}
+                            title="志願序"
+                            description={
+                                applications.length > 0
+                                    ? "填寫准考證號碼後才能參與交叉查榜，並排列你的志願序。"
+                                    : undefined
+                            }
+                        >
                             {applications.length === 0 ? (
-                                <EmptyState
-                                    title="還沒有登記報考校系"
-                                    description="用上方的搜尋加入你報考的校系。"
-                                />
+                                <p className="rounded-[var(--radius-control)] bg-ink/5 px-4 py-3 font-sans text-sm text-copy-muted">
+                                    還沒有登記報考校系，先在上方搜尋並加入。
+                                </p>
                             ) : (
                                 <PreferenceList
                                     applications={applications}
                                     onChange={(next) => setData(() => next)}
                                 />
                             )}
-                        </section>
+                        </StepCard>
                     </>
                 )}
             </Resource>
         </AccountPage>
+    );
+}
+
+/** One numbered step of the registration flow; both steps share this frame
+ * so they carry the same visual weight. */
+function StepCard({
+    step,
+    title,
+    description,
+    children
+}: {
+    step: number;
+    title: string;
+    description?: string;
+    children: ReactNode;
+}) {
+    const titleId = useId();
+    return (
+        <section
+            aria-labelledby={titleId}
+            className="flex flex-col gap-5 rounded-[var(--radius-panel)] border border-ink/10 bg-surface p-4 sm:p-7"
+        >
+            <header className="flex items-start gap-3">
+                <span
+                    aria-hidden
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-green font-sans text-base font-medium text-ink"
+                >
+                    {step}
+                </span>
+                <div className="min-w-0">
+                    <h2
+                        id={titleId}
+                        className="font-sans text-xl leading-8 font-medium break-words text-ink sm:text-2xl"
+                    >
+                        <span className="sr-only">步驟 {step}：</span>
+                        {title}
+                    </h2>
+                    {description && (
+                        <p className="mt-1 font-sans text-sm text-copy-muted sm:text-base">
+                            {description}
+                        </p>
+                    )}
+                </div>
+            </header>
+            {children}
+        </section>
     );
 }
