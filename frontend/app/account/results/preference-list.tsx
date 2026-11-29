@@ -162,22 +162,20 @@ export default function PreferenceList({
             {unranked.length > 0 && (
                 <ul aria-label="尚未填寫准考證號碼" className="flex flex-col gap-3">
                     {unranked.map((application) => (
-                        <li key={application.id} className={rowClass}>
-                            <span
-                                className={twMerge(
-                                    badgeClass,
-                                    "bg-accent-yellow text-sm leading-tight"
-                                )}
-                            >
-                                待填
-                            </span>
-                            <div className="flex min-w-0 flex-1 flex-col gap-3">
+                        <li
+                            key={application.id}
+                            className="flex flex-col gap-4 rounded-[var(--radius-panel)] border border-dashed border-accent-yellow-deep bg-surface p-4 sm:p-5"
+                        >
+                            <div className="flex items-start justify-between gap-3">
                                 <ProgramName application={application} />
-                                <CandidateNumberForm
-                                    application={application}
-                                    onSaved={(last4) => numberSaved(application, last4)}
-                                />
+                                <span className="shrink-0 rounded-full bg-accent-yellow px-3 py-1 font-sans text-sm font-medium text-ink">
+                                    待填准考證
+                                </span>
                             </div>
+                            <CandidateNumberForm
+                                application={application}
+                                onSaved={(last4) => numberSaved(application, last4)}
+                            />
                         </li>
                     ))}
                 </ul>
@@ -303,7 +301,7 @@ function CandidateNumberForm({
 
     return (
         <form onSubmit={submit} className="flex flex-col gap-2">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
                 <div className="flex flex-col gap-1.5">
                     <label
                         className="font-sans text-sm font-medium text-ink"
@@ -313,7 +311,6 @@ function CandidateNumberForm({
                     </label>
                     <Input
                         id={`candidate-${application.id}`}
-                        aria-describedby={`candidate-hint-${application.id}`}
                         value={value}
                         placeholder="輸入准考證號碼"
                         autoComplete="off"
@@ -326,12 +323,6 @@ function CandidateNumberForm({
                             setSubmitted(false);
                         }}
                     />
-                    <p
-                        id={`candidate-hint-${application.id}`}
-                        className="font-sans text-xs text-copy-muted"
-                    >
-                        請輸入 4–64 個英文字母、數字、連字號或底線。
-                    </p>
                 </div>
                 <div className="flex flex-col gap-1.5">
                     <label
@@ -353,13 +344,10 @@ function CandidateNumberForm({
                         }}
                     />
                 </div>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row">
                 <Button
                     type="submit"
-                    variant="secondary"
                     size="base"
-                    className="shrink-0 px-5"
+                    className="w-full px-6 sm:w-auto"
                     disabled={
                         pending !== null ||
                         trimmed.length < 4 ||
@@ -367,12 +355,9 @@ function CandidateNumberForm({
                         trimmedName.length > 100
                     }
                 >
-                    {pending ? "送出中…" : "送出資料"}
+                    {pending ? "送出中…" : "送出"}
                 </Button>
             </div>
-            <p className="font-sans text-sm text-copy-muted">
-                准考證號碼與考生姓名會加密保存，供查榜核對；API 不會回傳這些資料。
-            </p>
             <StatusText tone="success">
                 {submitted ? "准考證號碼與考生姓名已送出。" : null}
             </StatusText>
