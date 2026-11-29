@@ -12,6 +12,10 @@ export interface Application {
     academic_year: number;
     status: string;
     locked_at?: string;
+    /** Last four characters of the saved 准考證號碼, when one is set. */
+    candidate_number_last4?: string;
+    /** 1-based 志願序, when the application has been ranked. */
+    preference_rank?: number;
 }
 
 /** "115 學年度 國立臺灣大學 資訊工程學系" */
@@ -121,5 +125,36 @@ export function setWillingness(
     return apiFetch<{ data: unknown }>(
         `/api/v1/applications/${encodeURIComponent(applicationID)}/willingness`,
         { method: "PUT", body: input }
+    );
+}
+
+/** PUT /api/v1/applications/preferences — the full 志願序, most wanted
+ * first. Only confirmed applications with a candidate number can be ranked
+ * (400 invalid_preferences otherwise); responds 204. */
+export function setApplicationPreferences(applicationIDs: string[]) {
+    return apiFetch<void>("/api/v1/applications/preferences", {
+        method: "PUT",
+        body: { application_ids: applicationIDs }
+    });
+}
+
+/** One row of the anonymous 交叉查榜 board: everyone on the official list
+ * for the program, in list order. */
+export interface ResultBoardRow {
+    /** "正取" or "備取 3" style label from the official list. */
+    label: string;
+    result_status: "admitted" | "waitlisted";
+    /** Whether that candidate has registered for 交叉查榜 here. */
+    registered: boolean;
+    willingness?: (typeof WILLINGNESS_VALUES)[number];
+    is_me: boolean;
+}
+
+/** GET /api/v1/applications/{applicationID}/result/board — 404
+ * result_not_found until the list is out, like the result itself. */
+export function getResultBoard(applicationID: string, options?: { signal?: AbortSignal }) {
+    return apiFetch<{ data: ResultBoardRow[] }>(
+        `/api/v1/applications/${encodeURIComponent(applicationID)}/result/board`,
+        { signal: options?.signal }
     );
 }

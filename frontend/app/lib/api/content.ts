@@ -203,32 +203,38 @@ export async function listUserExperiences(username: string, options?: { signal?:
     return { data: result.data.map(withExtras) };
 }
 
-function unsupportedBookmark() {
-    return new ApiError(501, "not_supported", "正式後端目前尚未提供文章收藏功能。");
+/** A bookmarked article: the published experience plus when it was saved. */
+export type SavedExperience = TaggedExperience & { saved_at: string };
+
+/** GET /api/v1/saved-experiences — still-published bookmarks, newest first. */
+export async function listSavedExperiences(options?: { signal?: AbortSignal }) {
+    const result = await apiFetch<{ data: (Experience & { saved_at: string })[] }>(
+        "/api/v1/saved-experiences",
+        { signal: options?.signal }
+    );
+    return { data: result.data.map(withExtras) };
 }
 
-export function listSavedExperiences(_options?: {
-    signal?: AbortSignal;
-}): Promise<{ data: TaggedExperience[] }> {
-    void _options;
-    return Promise.reject(unsupportedBookmark());
+/** GET /api/v1/saved-experiences/{experienceID} */
+export function getSavedExperienceStatus(experienceID: string, options?: { signal?: AbortSignal }) {
+    return apiFetch<{ data: { saved: boolean } }>(
+        `/api/v1/saved-experiences/${encodeURIComponent(experienceID)}`,
+        { signal: options?.signal }
+    );
 }
 
-export function getSavedExperienceStatus(
-    _experienceID: string,
-    _options?: { signal?: AbortSignal }
-) {
-    void _experienceID;
-    void _options;
-    return Promise.reject(unsupportedBookmark());
+/** PUT /api/v1/saved-experiences/{experienceID} — idempotent; only published
+ * experiences can be saved (404 experience_not_found otherwise). */
+export async function saveExperience(experience: Pick<Experience, "id">) {
+    await apiFetch<{ data: { saved: boolean } }>(
+        `/api/v1/saved-experiences/${encodeURIComponent(experience.id)}`,
+        { method: "PUT" }
+    );
 }
 
-export function saveExperience(_experience: TaggedExperience): Promise<void> {
-    void _experience;
-    return Promise.reject(unsupportedBookmark());
-}
-
-export function unsaveExperience(_experienceID: string): Promise<void> {
-    void _experienceID;
-    return Promise.reject(unsupportedBookmark());
+/** DELETE /api/v1/saved-experiences/{experienceID} — idempotent; 204. */
+export function unsaveExperience(experienceID: string) {
+    return apiFetch<void>(`/api/v1/saved-experiences/${encodeURIComponent(experienceID)}`, {
+        method: "DELETE"
+    });
 }

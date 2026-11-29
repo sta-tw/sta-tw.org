@@ -1,48 +1,52 @@
 "use client";
 
-import { ChevronDown, Download, FileText, Folder } from "lucide-react";
+import { Bookmark, ChevronDown, Download, FileText, Folder, Heart } from "lucide-react";
 import Link from "next/link";
 import { Collapsible } from "radix-ui";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
 import {
     getPortfolioItemDownload,
+    likePortfolio,
     portfolioLabel,
     portfolioUpdatedAt,
     portfolioVisibilityLabels,
-    type Portfolio,
-    type PortfolioFileStatus
+    removePortfolioBookmark,
+    savePortfolioBookmark,
+    unlikePortfolio,
+    type Portfolio
 } from "../lib/api/portfolio";
+import { useCurrentAccount } from "../lib/current-account";
 import { formatBytes, formatNumericDate } from "../lib/format";
-import { userHref } from "../lib/routes";
+import { loginHref, userHref } from "../lib/routes";
 import { useAction } from "../lib/use-resource";
 import { ErrorText } from "./status";
 
 const iconButtonClass =
     "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] text-ink focus-ring transition-colors hover:bg-ink/5 disabled:pointer-events-none disabled:opacity-50";
 
-const fileStatusLabels: Record<PortfolioFileStatus, string> = {
-    hidden: "未公開",
-    pending_review: "審核中",
-    published: "已公開",
-    unpublished: "已下架",
-    rejected: "未通過"
-};
-
-/** A project with its file versions; viewer actions wait for backend support. */
+/** A 備審 as a collapsible row: 校系, item count and visibility up top,
+ * the PDFs (with downloads) when expanded. Viewers get like / bookmark
+ * toggles; the owner's pages pass `status` and `actions` instead. */
 export default function PortfolioCard({
     portfolio,
     showAuthor = true,
-    viewerActions = false,
+    viewerActions = true,
     status,
     actions,
+    onSavedChange,
     defaultOpen = false
 }: {
     portfolio: Portfolio;
     showAuthor?: boolean;
+    /** Like / bookmark toggles; off on the owner's own pages. */
     viewerActions?: boolean;
+    /** Badges beside the meta line, e.g. the review status. */
     status?: ReactNode;
+    /** Owner actions shown under the items (edit, submit, delete). */
     actions?: ReactNode;
+    onSavedChange?: (saved: boolean) => void;
     defaultOpen?: boolean;
 }) {
     const [open, setOpen] = useState(defaultOpen);
@@ -60,19 +64,20 @@ export default function PortfolioCard({
             >
                 <div className="flex items-start gap-2 p-4 sm:items-center sm:p-5">
                     <Collapsible.Trigger className="group flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-[var(--radius-control)] text-left focus-ring">
+                        {/* Spans only: a button may hold phrasing content alone. */}
                         <span className="block min-w-0 flex-1">
                             <span className="block font-sans text-lg leading-snug font-medium break-words text-ink sm:text-xl">
-                                {label || portfolio.title}
-                                {showAuthor && portfolio.author_username && (
+                                {label}
+                                {showAuthor && (
                                     <span className="text-copy-muted">
                                         {" "}
-                                        — {portfolio.author_name}
+                                        - {portfolio.author_name}
                                     </span>
                                 )}
                             </span>
                             <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-sans text-sm text-copy-muted">
                                 <Folder aria-hidden className="size-4 shrink-0" />
-                                <span>{portfolio.items.length} 個檔案版本</span>
+                                <span>{portfolio.items.length} 個項目</span>
                                 <span aria-hidden>·</span>
                                 <span>
                                     {portfolioVisibilityLabels[portfolio.visibility]}（
@@ -92,31 +97,23 @@ export default function PortfolioCard({
                             aria-hidden
                             className="mt-1 size-5 shrink-0 text-copy-muted transition-transform group-data-[state=open]:rotate-180 sm:mt-0 sm:self-center"
                         />
-                        <span className="sr-only">{open ? "收合版本" : "展開版本"}</span>
+                        <span className="sr-only">{open ? "收合項目" : "展開項目"}</span>
                     </Collapsible.Trigger>
                     {viewerActions && (
-                        <p className="font-sans text-xs text-copy-muted">按讚與收藏尚未開放</p>
+                        <ViewerActions portfolio={portfolio} onSavedChange={onSavedChange} />
                     )}
                 </div>
                 <Collapsible.Content className="border-t border-ink/10 px-4 pb-4 sm:px-5 sm:pb-5">
                     <ol className="divide-y divide-ink/10">
-                        {portfolio.items.map((item) => (
+                        {portfolio.items.map((item, index) => (
                             <li key={item.id} className="flex items-center gap-3 py-3">
                                 <FileText aria-hidden className="size-5 shrink-0 text-copy-muted" />
                                 <div className="min-w-0 flex-1">
                                     <p className="font-sans text-base break-words text-ink">
-                                        {item.version_number > 0
-                                            ? `第 ${item.version_number} 版 · `
-                                            : ""}
-                                        {item.name}
+                                        {String(index + 1).padStart(2, "0")} - {item.name}
                                     </p>
                                     <p className="font-sans text-sm text-copy-muted">
-                                        {item.mime_type !== "application/octet-stream" &&
-                                            `${item.mime_type} · `}
-                                        {item.file_size_bytes > 0
-                                            ? `${formatBytes(item.file_size_bytes)} · `
-                                            : ""}
-                                        {fileStatusLabels[item.status]} · 更新於{" "}
+                                        PDF · {formatBytes(item.file_size_bytes)} · 更新於{" "}
                                         <time dateTime={item.updated_at}>
                                             {formatNumericDate(item.updated_at)}
                                         </time>
@@ -135,14 +132,14 @@ export default function PortfolioCard({
                         ))}
                     </ol>
                     <ErrorText>{download.error}</ErrorText>
-                    {showAuthor && portfolio.author_username && (
+                    {showAuthor && (
                         <p className="mt-2 font-sans text-sm text-copy-muted">
                             分享者：
                             <Link
                                 href={userHref(portfolio.author_username)}
                                 className="text-ink underline-offset-4 hover:underline"
                             >
-                                {portfolio.author_name || portfolio.author_username}
+                                {portfolio.author_name}
                             </Link>
                         </p>
                     )}
@@ -157,15 +154,96 @@ export default function PortfolioCard({
     );
 }
 
-/** Opens a short-lived download URL in a new tab. */
+function ViewerActions({
+    portfolio,
+    onSavedChange
+}: {
+    portfolio: Portfolio;
+    onSavedChange?: (saved: boolean) => void;
+}) {
+    const { status } = useCurrentAccount();
+    const router = useRouter();
+    const pathname = usePathname();
+    const [liked, setLiked] = useState(portfolio.liked);
+    const [likeCount, setLikeCount] = useState(portfolio.like_count);
+    const [saved, setSaved] = useState(portfolio.saved);
+    const { pending, error, run } = useAction();
+
+    const signedIn = status === "authenticated";
+    const requireSignIn = () => {
+        router.push(loginHref(pathname));
+    };
+
+    const toggleLike = () => {
+        if (!signedIn) return requireSignIn();
+        const next = !liked;
+        void run("like", async () => {
+            await (next ? likePortfolio : unlikePortfolio)(portfolio.id);
+            setLiked(next);
+            setLikeCount((count) => Math.max(0, count + (next ? 1 : -1)));
+        });
+    };
+
+    const toggleSaved = () => {
+        if (!signedIn) return requireSignIn();
+        const next = !saved;
+        void run("save", async () => {
+            await (next ? savePortfolioBookmark : removePortfolioBookmark)(portfolio.id);
+            setSaved(next);
+            onSavedChange?.(next);
+        });
+    };
+
+    return (
+        <div className="flex shrink-0 flex-col items-end gap-1">
+            <div className="flex items-center gap-1">
+                <button
+                    type="button"
+                    aria-pressed={liked}
+                    aria-label={`按讚（${likeCount}）`}
+                    title="按讚"
+                    className={twMerge(iconButtonClass, "w-auto min-w-10 gap-1 px-2")}
+                    disabled={pending !== null}
+                    onClick={toggleLike}
+                >
+                    <Heart
+                        aria-hidden
+                        className={twMerge("size-5", liked && "fill-danger text-danger")}
+                    />
+                    {likeCount > 0 && (
+                        <span aria-hidden className="font-sans text-sm text-copy-muted">
+                            {likeCount}
+                        </span>
+                    )}
+                </button>
+                <button
+                    type="button"
+                    aria-pressed={saved}
+                    aria-label={saved ? "已儲存，點擊取消儲存" : "儲存"}
+                    title={saved ? "取消儲存" : "儲存"}
+                    className={iconButtonClass}
+                    disabled={pending !== null}
+                    onClick={toggleSaved}
+                >
+                    <Bookmark aria-hidden className={twMerge("size-5", saved && "fill-ink")} />
+                </button>
+            </div>
+            <ErrorText>{error}</ErrorText>
+        </div>
+    );
+}
+
+/** Opens an item's presigned download URL in a new tab. */
 function useDownload() {
     const { pending, error, run } = useAction();
 
-    function start(fileID: string) {
+    function start(itemID: string) {
+        // Open the tab synchronously so popup blockers allow it, then point
+        // it at the URL once the request resolves.
         const tab = window.open("", "_blank");
-        void run(fileID, async () => {
+        void run(itemID, async () => {
             try {
-                const { url } = await getPortfolioItemDownload(fileID);
+                const { url } = await getPortfolioItemDownload(itemID);
                 if (tab) {
                     tab.opener = null;
                     tab.location.href = url;
