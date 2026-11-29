@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"sta-backend/internal/auth"
@@ -30,7 +31,31 @@ type Service struct {
 	blobStore          storage.BlobStore
 	emailRateLimiter   *security.FixedWindowLimiter
 	distributedLimiter security.DistributedLimiter
+	currentYear        func(context.Context) (int, error)
 	now                func() time.Time
+}
+
+// ConfigureCurrentAcademicYear pins 應屆 (student) requests to the site-wide
+// current academic year instead of the year the client sends.
+func (s *Service) ConfigureCurrentAcademicYear(current func(context.Context) (int, error)) {
+	if s != nil {
+		s.currentYear = current
+	}
+}
+
+func (s *Service) pinStudentYear(ctx context.Context, input CreateRequestInput) (CreateRequestInput, error) {
+	identity := strings.TrimSpace(input.IdentityType)
+	if s.currentYear == nil || (identity != "" && identity != "student") {
+		return input, nil
+	}
+	year, err := s.currentYear(ctx)
+	if err != nil {
+		return CreateRequestInput{}, err
+	}
+	if year >= 100 && year <= 999 {
+		input.AcademicYear = year
+	}
+	return input, nil
 }
 
 func (s *Service) ConfigureDistributedLimiter(limiter security.DistributedLimiter) {
@@ -64,6 +89,10 @@ func (s *Service) CreateSchoolEmailRequest(ctx context.Context, accountID uuid.U
 		if !allowed {
 			return Request{}, time.Time{}, ErrConflict
 		}
+	}
+	input, err := s.pinStudentYear(ctx, input)
+	if err != nil {
+		return Request{}, time.Time{}, err
 	}
 	input, normalizedEmail, err := validateRequestInput(input, true)
 	if err != nil {
@@ -124,7 +153,11 @@ func (s *Service) VerifySchoolEmail(ctx context.Context, accountID, requestID uu
 }
 
 func (s *Service) CreateDocumentRequest(ctx context.Context, accountID uuid.UUID, input CreateRequestInput) (Request, error) {
-	input, _, err := validateRequestInput(input, false)
+	input, err := s.pinStudentYear(ctx, input)
+	if err != nil {
+		return Request{}, err
+	}
+	input, _, err = validateRequestInput(input, false)
 	if err != nil {
 		return Request{}, err
 	}
@@ -160,12 +193,80 @@ func (s *Service) PurgeAnnualData(ctx context.Context, academicYear int) (Cleanu
 
 func validateRequestInput(input CreateRequestInput, emailRequired bool) (CreateRequestInput, string, error) {
 	input.SchoolCode = strings.TrimSpace(input.SchoolCode)
+	input.SchoolDirectoryID = strings.TrimSpace(input.SchoolDirectoryID)
 	input.ProgramCode = strings.TrimSpace(input.ProgramCode)
 	input.SchoolEmail = auth.NormalizeEmail(input.SchoolEmail)
-	if input.AcademicYear < 100 || input.AcademicYear > 999 || !threeDigitCode.MatchString(input.SchoolCode) || (input.ProgramCode != "" && !threeDigitCode.MatchString(input.ProgramCode)) {
+	if input.AcademicYear < 100 || input.AcademicYear > 999 || (input.ProgramCode != "" && !threeDigitCode.MatchString(input.ProgramCode)) {
+		return CreateRequestInput{}, "", ErrInvalid
+	}
+	input.IdentityType = strings.TrimSpace(input.IdentityType)
+	if input.IdentityType == "" {
+		input.IdentityType = "student"
+	}
+	if input.IdentityType != "student" && input.IdentityType != "senior" && input.IdentityType != "parent" && input.IdentityType != "educator" {
+		return CreateRequestInput{}, "", ErrInvalid
+	}
+	input.DocumentType = strings.TrimSpace(input.DocumentType)
+	if input.DocumentType == "" {
+		input.DocumentType = "other"
+	}
+	validDocumentType := false
+	switch input.IdentityType {
+	case "student":
+		validDocumentType = input.DocumentType == "student_id" || input.DocumentType == "admission_letter" || input.DocumentType == "other"
+	case "senior":
+		validDocumentType = input.DocumentType == "alumni_proof" || input.DocumentType == "admission_letter" || input.DocumentType == "other"
+	case "parent":
+		validDocumentType = input.DocumentType == "parent_relationship" || input.DocumentType == "other"
+	case "educator":
+		validDocumentType = input.DocumentType == "educator_credential" || input.DocumentType == "other"
+	}
+	if !validDocumentType {
 		return CreateRequestInput{}, "", ErrInvalid
 	}
 	if emailRequired {
+		if input.SchoolDirectoryID != "" || !threeDigitCode.MatchString(input.SchoolCode) {
+			return CreateRequestInput{}, "", ErrInvalid
+		}
+	} else if input.IdentityType == "student" {
+		if input.SchoolDirectoryID == "" || input.SchoolCode != "" || input.ProgramCode != "" {
+			return CreateRequestInput{}, "", ErrInvalid
+		}
+		if _, err := uuid.Parse(input.SchoolDirectoryID); err != nil {
+			return CreateRequestInput{}, "", ErrInvalid
+		}
+	} else if input.SchoolDirectoryID != "" || !threeDigitCode.MatchString(input.SchoolCode) {
+		return CreateRequestInput{}, "", ErrInvalid
+	}
+	if len(input.AcademicFields) > 20 {
+		return CreateRequestInput{}, "", ErrInvalid
+	}
+	fields := make([]string, 0, len(input.AcademicFields))
+	seenFields := make(map[string]struct{}, len(input.AcademicFields))
+	for _, field := range input.AcademicFields {
+		field = strings.TrimSpace(field)
+		if field == "" {
+			continue
+		}
+		if len([]rune(field)) > 80 {
+			return CreateRequestInput{}, "", ErrInvalid
+		}
+		for _, r := range field {
+			if unicode.IsControl(r) {
+				return CreateRequestInput{}, "", ErrInvalid
+			}
+		}
+		if _, ok := seenFields[field]; ok {
+			continue
+		}
+		seenFields[field] = struct{}{}
+		fields = append(fields, field)
+	}
+	input.AcademicFields = fields
+	if emailRequired {
+		if input.IdentityType != "student" {
+			return CreateRequestInput{}, "", ErrInvalid
+		}
 		parsed, err := mail.ParseAddress(input.SchoolEmail)
 		if err != nil || parsed.Address != input.SchoolEmail || !strings.Contains(input.SchoolEmail, "@") {
 			return CreateRequestInput{}, "", ErrInvalid

@@ -12,9 +12,20 @@ const controlClass =
 /** Height for single-line controls (Input, Select), matching Button's h-12. */
 export const singleLineControlClass = twMerge(controlClass, "h-12");
 
-export function Input({ className, ...props }: ComponentPropsWithoutRef<"input">) {
+/** Dense variant for admin filter rows and tables, matching Button size="sm". */
+export const compactControlClass = "h-10 px-3 text-sm";
+
+export interface InputProps extends ComponentPropsWithoutRef<"input"> {
+    /** h-10 / text-sm for dense admin forms and filter rows. */
+    compact?: boolean;
+}
+
+export function Input({ className, compact = false, ...props }: InputProps) {
     return (
-        <input className={twMerge(singleLineControlClass, className)} {...useFieldControl(props)} />
+        <input
+            className={twMerge(singleLineControlClass, compact && compactControlClass, className)}
+            {...useFieldControl(props)}
+        />
     );
 }
 

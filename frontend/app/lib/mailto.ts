@@ -1,5 +1,3 @@
-const ARCHIVE_BCC = "zengcode0315@gmail.com";
-
 export type ContactMailContext = "general" | "brochure" | "account" | "report";
 
 type ContactMailDetails = {
@@ -104,11 +102,7 @@ export function contactMailtoHref(
 ): string {
     const { subject, body } = mailContent(context, details);
     const encodedBody = encodeURIComponent(body.replace(/\r?\n/g, "\r\n"));
-    const query = [
-        `subject=${encodeURIComponent(subject)}`,
-        `body=${encodedBody}`,
-        `bcc=${encodeURIComponent(ARCHIVE_BCC)}`
-    ].join("&");
+    const query = [`subject=${encodeURIComponent(subject)}`, `body=${encodedBody}`].join("&");
 
     return `mailto:${recipients[context]}?${query}`;
 }

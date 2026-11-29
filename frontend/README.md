@@ -1,36 +1,35 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# STA 前端
 
-## Getting Started
+本目錄包含 STA 的 Next.js 網站。正式環境使用 Next.js standalone server；Docker Compose 由 Caddy 將頁面請求轉送至前端服務。
 
-First, run the development server:
+## 環境需求
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- Node.js 20.x（見 `package.json` 的 `engines`）。
+- Corepack 與 pnpm。
+
+## 安裝與開發
+
+從 repository 根目錄安裝依賴並啟動開發伺服器：
+
+```sh
+corepack pnpm --dir frontend install --frozen-lockfile
+corepack pnpm --dir frontend dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+也可使用根目錄捷徑：
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```sh
+npm run dev:frontend
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+開發伺服器預設位於 `http://localhost:3000`。
 
-## Learn More
+## 建置與檢查
 
-To learn more about Next.js, take a look at the following resources:
+```sh
+corepack pnpm --dir frontend build
+corepack pnpm --dir frontend lint
+corepack pnpm --dir frontend format:check
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+根目錄也提供 `npm run build:frontend`、`npm run lint:frontend` 與 `npm run format:check:frontend`。前端部署方式與完整環境設定見 [backend/deploy/README.md](../backend/deploy/README.md)。

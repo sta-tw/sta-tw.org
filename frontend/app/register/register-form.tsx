@@ -1,13 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Button from "../components/button";
 import Field from "../components/field";
 import { Input } from "../components/input";
 import TurnstileWidget from "../components/turnstile-widget";
-import { registerAccount } from "../lib/api/auth";
+import {
+    completeOAuthRegistration,
+    getOAuthRegistration,
+    registerAccount,
+    type OAuthRegistration
+} from "../lib/api/auth";
 import { ApiError } from "../lib/api/types";
+import { notifyAuthChanged } from "../lib/auth-events";
 
 function registerErrorMessage(error: unknown): string {
     if (error instanceof ApiError) {
@@ -31,12 +37,61 @@ function registerErrorMessage(error: unknown): string {
     return "註冊失敗，請稍後再試。";
 }
 
-export default function RegisterForm() {
+export default function RegisterForm({ oauthRequested = false }: { oauthRequested?: boolean }) {
     const [notice, setNotice] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [submitted, setSubmitted] = useState(false);
     const [turnstileToken, setTurnstileToken] = useState("");
     const [resetSignal, setResetSignal] = useState(0);
+    const [oauth, setOAuth] = useState<OAuthRegistration | null>(null);
+    const [oauthLoading, setOAuthLoading] = useState(oauthRequested);
+    const [verificationRequired, setVerificationRequired] = useState(true);
+
+    useEffect(() => {
+        if (!oauthRequested) return;
+        getOAuthRegistration()
+            .then(setOAuth)
+            .catch(() => setNotice("第三方登入已逾時或無法使用，請回到登入頁重新嘗試。"))
+            .finally(() => setOAuthLoading(false));
+    }, [oauthRequested]);
+
+    if (oauthLoading) {
+        return (
+            <p id="register-title" role="status">
+                載入中…
+            </p>
+        );
+    }
+
+    if (oauthRequested && !oauth) {
+        return (
+            <div className="w-full max-w-md text-center">
+                <h1 id="register-title" className="text-3xl font-medium">
+                    無法繼續註冊
+                </h1>
+                <p role="alert" className="mt-4">
+                    {notice}
+                </p>
+                <Link href="/login" className="mt-4 inline-block underline">
+                    返回登入
+                </Link>
+            </div>
+        );
+    }
+
+    if (submitted && !verificationRequired) {
+        return (
+            <div className="w-full max-w-md text-center">
+                <h1 id="register-title" className="text-3xl font-medium">
+                    註冊完成
+                </h1>
+                <p className="mt-4">你的帳號已通過身分驗證並登入。</p>
+                <Link href="/login" className="mt-4 inline-block underline">
+                    前往登入
+                </Link>
+            </div>
+        );
+    }
 
     if (submitted) {
         return (
@@ -73,6 +128,12 @@ export default function RegisterForm() {
             >
                 註冊帳號
             </h1>
+            {oauth && (
+                <p className="mb-5 text-center text-sm text-copy-muted">
+                    使用 {oauth.provider === "discord" ? "Discord" : "Google"}{" "}
+                    註冊，請填寫以下資料。
+                </p>
+            )}
             <form
                 onSubmit={(event) => {
                     event.preventDefault();
@@ -90,13 +151,21 @@ export default function RegisterForm() {
                         .value;
                     setNotice("");
                     setSubmitting(true);
-                    registerAccount({
+                    const input = {
                         username,
                         email,
                         school_email: schoolEmail,
                         turnstile_token: turnstileToken
-                    })
-                        .then(() => setSubmitted(true))
+                    };
+                    const request = oauth
+                        ? completeOAuthRegistration({ ...input, csrf_token: oauth.csrf_token })
+                        : registerAccount(input).then(() => ({ verification_required: true }));
+                    request
+                        .then((result) => {
+                            if (!result.verification_required) notifyAuthChanged();
+                            setVerificationRequired(result.verification_required);
+                            setSubmitted(true);
+                        })
                         .catch((error: unknown) => {
                             setNotice(registerErrorMessage(error));
                             setResetSignal((value) => value + 1);
@@ -121,6 +190,7 @@ export default function RegisterForm() {
                             name="email"
                             type="email"
                             autoComplete="email"
+                            defaultValue={oauth?.provider === "discord" ? oauth.email : ""}
                             placeholder="日常使用的信箱，任何網域都可以"
                         />
                     </Field>
@@ -143,7 +213,7 @@ export default function RegisterForm() {
                             name="school_email"
                             type="email"
                             autoComplete="email"
-                            placeholder="必須是 *.edu.tw，設定密碼的連結會寄到這裡"
+                            placeholder="必須是 *.edu.tw 的學校信箱"
                             pattern={".+@.*\\.edu\\.tw$"}
                             title="請輸入 *.edu.tw 學校信箱"
                         />

@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { getCurrentAccount, type MeResult } from "./api/auth";
-import { getMyProfile, type Profile } from "./api/profile";
+import { getMyProfile, getMyProfileDetails, type Profile } from "./api/profile";
 import { subscribeAuthChanged } from "./auth-events";
 
 export type CurrentAccountState = (
@@ -17,6 +17,10 @@ export type CurrentAccountState = (
     /** Replace the cached profile after a successful edit (no refetch). */
     setProfile: (profile: Profile) => void;
     reloadProfile: () => void;
+    /** Configured custom profile URL segment; null until loaded or if unset. */
+    profileSlug: string | null;
+    setProfileSlug: (slug: string | null) => void;
+    reloadProfileSlug: () => void;
 };
 
 const CurrentAccountContext = createContext<CurrentAccountState | null>(null);
@@ -34,6 +38,10 @@ export function CurrentAccountProvider({ children }: { children: React.ReactNode
     const [session, setSession] = useState<Session>({ status: "loading", me: null });
     const [slot, setSlot] = useState<ProfileSlot>({ profile: null, error: null });
     const [profileRequest, setProfileRequest] = useState(0);
+    const [slugSlot, setSlugSlot] = useState<{ accountId: string; slug: string | null } | null>(
+        null
+    );
+    const [slugRequest, setSlugRequest] = useState(0);
 
     useEffect(() => {
         let cancelled = false;
@@ -66,8 +74,32 @@ export function CurrentAccountProvider({ children }: { children: React.ReactNode
         };
     }, [accountId, profileRequest]);
 
+    useEffect(() => {
+        if (!accountId) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect
+            setSlugSlot(null);
+            return;
+        }
+        const controller = new AbortController();
+        getMyProfileDetails({ signal: controller.signal }).then(
+            ({ data }) => setSlugSlot({ accountId, slug: data.profile_slug }),
+            () => {
+                if (!controller.signal.aborted) setSlugSlot({ accountId, slug: null });
+            }
+        );
+        return () => controller.abort();
+    }, [accountId, slugRequest]);
+
     const setProfile = useCallback((profile: Profile) => setSlot({ profile, error: null }), []);
     const reloadProfile = useCallback(() => setProfileRequest((value) => value + 1), []);
+    const setProfileSlug = useCallback(
+        (slug: string | null) => {
+            if (accountId) setSlugSlot({ accountId, slug });
+        },
+        [accountId]
+    );
+    const reloadProfileSlug = useCallback(() => setSlugRequest((value) => value + 1), []);
+    const profileSlug = slugSlot && slugSlot.accountId === accountId ? slugSlot.slug : null;
 
     const value = useMemo(
         () =>
@@ -76,9 +108,12 @@ export function CurrentAccountProvider({ children }: { children: React.ReactNode
                 profile: slot.profile,
                 profileError: slot.error,
                 setProfile,
-                reloadProfile
+                reloadProfile,
+                profileSlug,
+                setProfileSlug,
+                reloadProfileSlug
             }) as CurrentAccountState,
-        [session, slot, setProfile, reloadProfile]
+        [session, slot, profileSlug, setProfile, reloadProfile, setProfileSlug, reloadProfileSlug]
     );
 
     return (

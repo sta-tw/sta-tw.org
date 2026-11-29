@@ -1,19 +1,47 @@
 import { currentRocYear, rocYearOptions } from "../../lib/format";
-import { identityStatusLabels } from "../../lib/api/profile";
+import { identityTypeLabels } from "../../lib/api/profile";
 import type {
     VerificationDocumentType,
     VerificationIdentityType
 } from "../../lib/api/verification";
 
 export const identityTypeOptions: { value: VerificationIdentityType; label: string }[] = (
-    ["student", "senior"] as const
-).map((value) => ({ value, label: identityStatusLabels[value] }));
+    ["student", "senior", "parent", "educator"] as const
+).map((value) => ({ value, label: identityTypeLabels[value] }));
 
-export const documentTypeOptions: { value: VerificationDocumentType; label: string }[] = [
-    { value: "student_id", label: "學生證" },
-    { value: "admission_letter", label: "錄取通知" },
-    { value: "other", label: "其他" }
-];
+const documentTypeLabels: Record<VerificationDocumentType, string> = {
+    student_id: "學生證",
+    admission_letter: "錄取通知",
+    alumni_proof: "歷屆錄取或就讀證明",
+    parent_relationship: "親子或監護關係證明",
+    educator_credential: "任職或輔導身分證明",
+    other: "其他可佐證文件"
+};
+
+const documentTypesByIdentity: Record<VerificationIdentityType, VerificationDocumentType[]> = {
+    student: ["student_id", "admission_letter", "other"],
+    senior: ["alumni_proof", "admission_letter", "other"],
+    parent: ["parent_relationship", "other"],
+    educator: ["educator_credential", "other"]
+};
+
+export function documentTypeOptionsFor(identityType: VerificationIdentityType | "") {
+    return (
+        identityType ? documentTypesByIdentity[identityType] : Object.keys(documentTypeLabels)
+    ).map((value) => ({
+        value: value as VerificationDocumentType,
+        label: documentTypeLabels[value as VerificationDocumentType]
+    }));
+}
+
+export function documentTypeLabelFor(
+    identityType: VerificationIdentityType,
+    documentType: VerificationDocumentType
+) {
+    return documentTypesByIdentity[identityType].includes(documentType)
+        ? documentTypeLabels[documentType]
+        : undefined;
+}
 
 export const academicFields = [
     "資訊學群",
@@ -37,9 +65,8 @@ export const academicFields = [
     "跨域／不分系"
 ] as const;
 
-/** ROC academic years a document can be submitted for: next year's
- * admissions cycle, the current one and the previous one. */
+/** Includes historic admissions years for alumni and family or educator links. */
 export function academicYearOptions(now = new Date()) {
     const rocYear = currentRocYear(now);
-    return rocYearOptions({ from: rocYear - 1, to: rocYear + 1, suffix: " 學年度" });
+    return rocYearOptions({ from: 104, to: rocYear + 1, suffix: " 學年度" });
 }

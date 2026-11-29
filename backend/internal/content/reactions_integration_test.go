@@ -48,22 +48,22 @@ func TestContentReactions(t *testing.T) {
 
 	// Add reactions to both target types; adding twice is idempotent.
 	for i := 0; i < 2; i++ {
-		if err := repo.SetReaction(ctx, ReactionTargetPost, postID, reactor, "👍"); err != nil {
+		if _, err := repo.SetReaction(ctx, ReactionTargetPost, postID, reactor, "👍"); err != nil {
 			t.Fatalf("SetReaction post %d: %v", i, err)
 		}
 	}
-	if err := repo.SetReaction(ctx, ReactionTargetPost, postID, author, "👍"); err != nil {
+	if _, err := repo.SetReaction(ctx, ReactionTargetPost, postID, author, "👍"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.SetReaction(ctx, ReactionTargetExperience, expID, reactor, "🎉"); err != nil {
+	if _, err := repo.SetReaction(ctx, ReactionTargetExperience, expID, reactor, "🎉"); err != nil {
 		t.Fatal(err)
 	}
 
 	// Unknown target type and missing target id both error.
-	if err := repo.SetReaction(ctx, "bogus", postID, reactor, "👍"); err != ErrInvalidReaction {
+	if _, err := repo.SetReaction(ctx, "bogus", postID, reactor, "👍"); err != ErrInvalidReaction {
 		t.Fatalf("bogus target type = %v, want ErrInvalidReaction", err)
 	}
-	if err := repo.SetReaction(ctx, ReactionTargetPost, uuid.New(), reactor, "👍"); err != ErrNotFound {
+	if _, err := repo.SetReaction(ctx, ReactionTargetPost, uuid.New(), reactor, "👍"); err != ErrNotFound {
 		t.Fatalf("missing post = %v, want ErrNotFound", err)
 	}
 

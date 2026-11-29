@@ -98,6 +98,35 @@ func TestEraseAccountScrubsPII(t *testing.T) {
 	}
 }
 
+func TestEraseAccountRemovesExperienceThumbnails(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := context.Background()
+	id := dbtest.InsertAccount(t, ctx, pool, "")
+	key := "experience-thumbnails/" + id.String() + "/thumb"
+	mustExec(t, ctx, pool, `
+		INSERT INTO experience_thumbnails (account_id, storage_key, mime_type, file_size_bytes, sha256_hex)
+		VALUES ($1, $2, 'image/png', 10, repeat('a', 64))`, id, key)
+	mustExec(t, ctx, pool, `
+		WITH e AS (INSERT INTO experiences (author_account_id) VALUES ($1) RETURNING id)
+		INSERT INTO experience_revisions (experience_id, version_number, title, body, summary, thumbnail_source, thumbnail_key)
+		SELECT e.id, 1, 't', 'b', 's', 'upload', $2 FROM e`, id, key)
+
+	rep, err := eraseAccount(ctx, pool, id, "gdpr test", true)
+	if err != nil {
+		t.Fatalf("erase: %v", err)
+	}
+	if len(rep.StorageKeys.ExperienceThumbs) != 1 || rep.StorageKeys.ExperienceThumbs[0] != key {
+		t.Fatalf("thumbnail keys = %v", rep.StorageKeys.ExperienceThumbs)
+	}
+	if rep.RowCounts["experience_thumbnails.deleted"] != 1 {
+		t.Fatalf("row counts = %+v", rep.RowCounts)
+	}
+	assertCount(t, ctx, pool, 0, `SELECT count(*) FROM experience_thumbnails WHERE account_id = $1`, id)
+	assertCount(t, ctx, pool, 1, `
+		SELECT count(*) FROM experience_revisions r JOIN experiences e ON e.id = r.experience_id
+		WHERE e.author_account_id = $1 AND r.summary = '' AND r.thumbnail_source = 'none' AND r.thumbnail_key IS NULL`, id)
+}
+
 func mustExec(t *testing.T, ctx context.Context, pool *pgxpool.Pool, sql string, args ...any) {
 	t.Helper()
 	if _, err := pool.Exec(ctx, sql, args...); err != nil {
@@ -114,4 +143,21 @@ func assertCount(t *testing.T, ctx context.Context, pool *pgxpool.Pool, want int
 	if n != want {
 		t.Fatalf("count = %d, want %d (%s)", n, want, sql)
 	}
+}
+
+func TestEraseAccountRemovesDiscordLinksAndViews(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := context.Background()
+	id := dbtest.InsertAccount(t, ctx, pool, "")
+	mustExec(t, ctx, pool, `INSERT INTO oauth_identities (account_id, provider, provider_subject_hash) VALUES ($1, 'discord', $2)`, id, []byte("d-"+id.String()))
+	mustExec(t, ctx, pool, `INSERT INTO account_discord_links (account_id, discord_user_id_ciphertext, discord_user_id_hash) VALUES ($1, 'c', $2)`, id, []byte("h-"+id.String()))
+	mustExec(t, ctx, pool, `INSERT INTO discord_dm_outbox (account_id, kind, dedup_key, payload_ciphertext) VALUES ($1, 'support', 'k', 'p')`, id)
+	mustExec(t, ctx, pool, `INSERT INTO content_views (target_type, target_id, viewer_account_id, viewer_ip_hash) VALUES ('experience', gen_random_uuid(), $1, 'ip')`, id)
+
+	if _, err := eraseAccount(ctx, pool, id, "gdpr test", true); err != nil {
+		t.Fatalf("erase: %v", err)
+	}
+	assertCount(t, ctx, pool, 0, `SELECT count(*) FROM account_discord_links WHERE account_id = $1`, id)
+	assertCount(t, ctx, pool, 0, `SELECT count(*) FROM discord_dm_outbox WHERE account_id = $1`, id)
+	assertCount(t, ctx, pool, 0, `SELECT count(*) FROM content_views WHERE viewer_account_id = $1`, id)
 }

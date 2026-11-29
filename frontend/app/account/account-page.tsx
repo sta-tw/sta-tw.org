@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import PageHeader from "../components/page-header";
 
 /** Heading + optional description shared by every /account sub-page. */
 export default function AccountPage({
@@ -13,24 +14,13 @@ export default function AccountPage({
     children: ReactNode;
 }) {
     return (
-        <section aria-labelledby="account-page-title" className="flex flex-col gap-6 sm:gap-8">
-            <header className="flex flex-wrap items-end justify-between gap-4">
-                <div className="min-w-0">
-                    <h1
-                        id="account-page-title"
-                        className="font-sans text-3xl leading-tight font-medium tracking-[-0.02em] text-ink sm:text-4xl"
-                    >
-                        {title}
-                    </h1>
-                    {description && (
-                        <p className="mt-2 font-sans text-base leading-relaxed text-copy-muted">
-                            {description}
-                        </p>
-                    )}
-                </div>
-                {actions}
-            </header>
+        <PageHeader
+            titleId="account-page-title"
+            title={title}
+            description={description}
+            actions={actions}
+        >
             {children}
-        </section>
+        </PageHeader>
     );
 }

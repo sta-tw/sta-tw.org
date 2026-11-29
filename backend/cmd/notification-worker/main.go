@@ -59,6 +59,24 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	discordBotToken := cfg.DiscordOAuthBot()
+	repository.ConfigureDelivery(cfg.PublicBaseURL, discordBotToken != "")
+	var discordDMWorker *notifications.DiscordDMWorker
+	if discordBotToken != "" {
+		sender, err := notifications.NewHTTPDiscordDMSender(discordBotToken)
+		if err != nil {
+			return err
+		}
+		discordDMWorker = &notifications.DiscordDMWorker{
+			Store: repository, Sender: sender, Cipher: fieldCipher,
+			BatchSize: 20, PollInterval: 2 * time.Second, Logger: logger,
+		}
+	} else {
+		logger.Warn("no Discord bot token is configured; Discord DM notifications are disabled")
+	}
+	scheduler := &notifications.Scheduler{
+		Pool: databasePool, Notifier: repository, Interval: 10 * time.Minute, Logger: logger,
+	}
 	worker := &notifications.EmailWorker{
 		Store: repository, InquiryStore: repository, Notifier: repository, Cipher: fieldCipher, Sender: mailer,
 		BatchSize: 20, PollInterval: 2 * time.Second, Logger: logger,
@@ -82,6 +100,18 @@ func run(logger *slog.Logger) error {
 			logger.Warn("pending account cleanup worker stopped", "error", err)
 		}
 	}()
+	go func() {
+		if err := scheduler.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			logger.Warn("notification scheduler stopped", "error", err)
+		}
+	}()
+	if discordDMWorker != nil {
+		go func() {
+			if err := discordDMWorker.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("discord DM worker stopped", "error", err)
+			}
+		}()
+	}
 	if err := worker.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}

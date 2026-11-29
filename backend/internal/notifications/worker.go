@@ -15,7 +15,7 @@ import (
 type EmailWorker struct {
 	Store        EmailOutboxStore
 	InquiryStore InquiryStore
-	Notifier     Repository
+	Notifier     Notifier
 	Cipher       *auth.FieldCipher
 	Sender       email.Sender
 	BatchSize    int
@@ -97,11 +97,7 @@ func (w *EmailWorker) processInquiryNotifications(ctx context.Context) error {
 			}
 		}
 		key := "willingness:" + task.ID.String()
-		var notifyErr error
-		if _, notifyErr = w.Notifier.CreateInApp(ctx, task.AccountID, "willingness", key, title, body); notifyErr == nil {
-			notifyErr = w.Notifier.EnqueueEmailForAccount(ctx, task.AccountID, key, title, body, "", "willingness")
-		}
-		if notifyErr != nil {
+		if _, notifyErr := w.Notifier.Notify(ctx, task.AccountID, KindWillingness, key, title, body, "/account/results/"); notifyErr != nil {
 			if markErr := w.InquiryStore.MarkInquiryNotificationFailed(ctx, task.ID, safeEmailError(notifyErr)); markErr != nil && firstErr == nil {
 				firstErr = markErr
 			}

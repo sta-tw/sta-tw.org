@@ -10,11 +10,12 @@ import { displayNameOf, profileAvatarSrc } from "../lib/api/profile";
 import { useCurrentAccount } from "../lib/current-account";
 import { loginHref, userHref } from "../lib/routes";
 import { accountNav } from "./account-nav";
+import styles from "./account-nav.module.css";
 
 export default function AccountShell({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const router = useRouter();
-    const { me, status, profile } = useCurrentAccount();
+    const { me, status, profile, profileSlug } = useCurrentAccount();
 
     useEffect(() => {
         if (status === "anonymous") router.replace(loginHref(pathname));
@@ -44,17 +45,19 @@ export default function AccountShell({ children }: { children: React.ReactNode }
                             <p className="truncate font-sans text-xl font-medium text-ink">
                                 {name}
                             </p>
-                            <Link
-                                href={userHref(me.account.username)}
-                                className="font-sans text-sm text-copy-muted underline-offset-4 hover:text-ink hover:underline"
-                            >
-                                查看個人頁面
-                            </Link>
+                            {profileSlug && (
+                                <Link
+                                    href={userHref(profileSlug)}
+                                    className="font-sans text-sm text-copy-muted underline-offset-4 hover:text-ink hover:underline"
+                                >
+                                    查看個人頁面
+                                </Link>
+                            )}
                         </div>
                     </div>
                     <nav
                         aria-label="帳號選單"
-                        className="-mx-5 mt-5 overflow-x-auto px-5 sm:mx-0 sm:px-0 lg:mt-8"
+                        className={`${styles.hideMobileScrollbar} -mx-5 mt-5 overflow-x-auto px-5 sm:mx-0 sm:px-0 lg:mt-8`}
                     >
                         <ul className="flex w-max gap-2 lg:w-auto lg:flex-col lg:gap-1">
                             {accountNav.map((item) => {

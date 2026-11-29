@@ -1,0 +1,9 @@
+@media (max-width: 63.99rem) {
+    .hideMobileScrollbar {
+        scrollbar-width: none;
+    }
+
+    .hideMobileScrollbar::-webkit-scrollbar {
+        display: none;
+    }
+}

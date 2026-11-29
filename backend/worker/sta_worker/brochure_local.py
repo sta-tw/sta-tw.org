@@ -262,7 +262,9 @@ def infer_brochure_identity(
     Go admin flow still lets a reviewer correct it before publication.
     """
 
-    first_page = pages[0] if pages else ""
+    # A blank leading page (an image-only cover or separator sheet) carries no
+    # text, so "page one" is the first page that actually has text.
+    first_page = next((page for page in pages if page.strip()), "")
     sample = "\n".join(pages[:10])
     academic_year = job.academic_year or _academic_year(sample)
     registry = school_registry or []

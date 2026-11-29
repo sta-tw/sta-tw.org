@@ -19,10 +19,12 @@ func targetTable(targetType string) (string, bool) {
 	}
 }
 
-func (r *PostgresRepository) SetReaction(ctx context.Context, targetType string, targetID, accountID uuid.UUID, emoji string) error {
+// SetReaction adds a reaction and reports whether a new row was inserted
+// (false when the same reaction already existed).
+func (r *PostgresRepository) SetReaction(ctx context.Context, targetType string, targetID, accountID uuid.UUID, emoji string) (bool, error) {
 	table, ok := targetTable(targetType)
 	if !ok {
-		return ErrInvalidReaction
+		return false, ErrInvalidReaction
 	}
 	tag, err := r.pool.Exec(ctx, `
 		INSERT INTO content_reactions (target_type, target_id, account_id, emoji)
@@ -30,20 +32,21 @@ func (r *PostgresRepository) SetReaction(ctx context.Context, targetType string,
 		WHERE EXISTS (SELECT 1 FROM `+table+` WHERE id = $2)
 		ON CONFLICT DO NOTHING`, targetType, targetID, accountID, emoji)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if tag.RowsAffected() == 0 {
 		// Nothing inserted: the reaction already existed, or the target is gone.
 		var exists bool
 		if err := r.pool.QueryRow(ctx,
 			`SELECT EXISTS (SELECT 1 FROM `+table+` WHERE id = $1)`, targetID).Scan(&exists); err != nil {
-			return err
+			return false, err
 		}
 		if !exists {
-			return ErrNotFound
+			return false, ErrNotFound
 		}
+		return false, nil
 	}
-	return nil
+	return true, nil
 }
 
 func (r *PostgresRepository) RemoveReaction(ctx context.Context, targetType string, targetID, accountID uuid.UUID, emoji string) error {

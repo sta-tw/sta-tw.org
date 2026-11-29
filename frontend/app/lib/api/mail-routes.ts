@@ -119,7 +119,10 @@ export interface InquiryDetail {
 }
 
 export function getInquiryDetail(inquiryId: string, mfaCode?: string) {
-    return apiFetch<{ data: InquiryDetail }>(`/api/v1/admin/inquiries/${encodeURIComponent(inquiryId)}`, {
-        headers: mfaHeader(mfaCode)
-    });
+    return apiFetch<{ data: InquiryDetail }>(
+        `/api/v1/admin/inquiries/${encodeURIComponent(inquiryId)}`,
+        {
+            headers: mfaHeader(mfaCode)
+        }
+    );
 }

@@ -41,6 +41,28 @@
 - `000081_admissions_contributions.sql`：本站招生資料回報表單的收件、附件、暱稱公開同意與審核狀態。
 - `000082_admissions_contribution_attachments.sql`：支援多個經安全掃描的私有回報檔案，並保留既有附件資料。
 - `000083_admissions_contribution_discord_threads.sql`：保存資料回報對應的 Discord 討論串，讓管理員能用 `/re` 寄出後續信件。
+- `000084_admission_quota_display.sql`：保存歷年招生人數欄位的自由文字顯示值，保留既有數字欄位供系統查詢使用。
+- `000085_admissions_program_links.sql`：分開保存學校官網、系網與 ColleGo! 的候選資料及已上架資料。
+- `000086_admissions_program_links_collego_seed.sql`：匯入可唯一對應的 ColleGo! 網址作為管理候選，全部維持草稿。
+- `000087_admissions_program_links_unpublish.sql`：加入校系網站連結的下架狀態。
+- `000088_oauth_registration_verifications.sql`：保存 Discord OAuth 註冊資格及一次性註冊流程 nonce。
+- `000089_account_area.sql`：保存個人頁隱私與網址、收藏校系、通知偏好、驗證申請欄位及心得文章標籤。
+- `000090_account_school_directory.sql`：建立共用大專院校／高中職名錄，並整理既有個人檔案校名。
+- `000091_admissions_contribution_evidence.sql`：區分招生回報的資料檔、佐證資料、歷屆簡章與既有未分類附件。
+- `000092_account_identity_roles.sql`：擴充帳號與驗證申請身分，並保存已撤銷的驗證申請狀態。
+- `000093_account_identity_labels.sql`：將學校身份驗證狀態與身份類別分欄保存。
+- `000094_application_candidate_name.sql`：加密保存查榜交叉比對使用的考生姓名。
+- `000096_verification_current_student_high_school.sql`：讓應屆學生以高中職名錄提出文件驗證，不必先填錄取大學。
+- `000097_saved_experiences.sql`：帳號收藏心得文章；文章或帳號刪除時一併移除。
+- `000098_application_preferences.sql`：申請的志願序 `preference_rank`（1–200，同帳號不可重複）。
+- `000099_portfolios_v2.sql`：備審 v2（每校系一份、多個具名 PDF、私人／交換／公開、審核事件、按讚與收藏）；舊 `portfolio_*` 表不變。
+- `000100_application_corrections.sql`：准考證更正申請（加密保存新號碼與姓名，每個申請最多一筆待審），由管理員核准後套用。
+- `000101_experience_summary_thumbnail.sql`：心得文章修訂版的摘要（最多 500 字）與縮圖來源（`body`／`upload`／`none`）；上傳縮圖記錄於 `experience_thumbnails`，只在附於已公開且核准的修訂版時對外提供。
+- `000102_discord_links_role_checks.sql`：`account_discord_links`（Discord 綁定／登入時以欄位加密保存原始 Discord user ID 與 lookup hash，供私訊通知；刪除 Discord `oauth_identities` 時由 trigger 一併刪除）與 append-only 的 `discord_role_verification_checks`（依 `{學年度} 特選生` 身分組自動設定應屆／歷屆的檢查紀錄）。
+- `000103_notification_channels.sql`：`notification_preferences.discord_enabled`、`notifications.link_ciphertext`（加密站內連結）、`discord_dm_outbox`（加密 payload，403 標 failed、429／5xx 退避重試最多 5 次）、`notification_schedule_runs`（每日排程依 Asia/Taipei 日期只跑一次），並以目前學年度初始化 `verification_open_announced_year`／`verification_open_dispatched_year`，部署時不會補發。
+- `000104_content_views_private_profiles.sql`：`content_views`（文章／備審去重瀏覽數，登入依帳號、未登入依 IP HMAC，不存原始 IP；部分唯一索引防併發重複）與 `account_profiles.profile_visibility` 新增 `private`。
+
+正式資料庫目前已套用 000094，000095 尚未套用；本 PR 新增 000096。Migration runner 依版本排序處理，不要求版本連號。
 
 招生科系資料不另建管理專用表；管理端 API 直接以 transaction 維護 `academic_programs` 與 `program_exam_items`，並以 `review_status` 控制待審／公開狀態，異動寫入既有 append-only `audit_log`。
 

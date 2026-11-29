@@ -8,6 +8,7 @@ export type ContributionCategory =
     | "historical_brochure";
 
 export type ContributionStatus = "pending" | "accepted" | "rejected";
+export type ContributionAttachmentPurpose = "data" | "evidence" | "brochure" | "legacy";
 
 export interface PublicContributor {
     nickname: string;
@@ -16,6 +17,7 @@ export interface PublicContributor {
 
 export interface ContributionAttachment {
     id: string;
+    purpose: ContributionAttachmentPurpose;
     file_name: string;
     mime_type: string;
     size_bytes: number;

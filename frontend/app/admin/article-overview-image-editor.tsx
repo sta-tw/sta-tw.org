@@ -1,8 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Button from "../components/button";
+import { Card } from "../components/card";
+import Field from "../components/field";
+import FileUpload from "../components/file-upload";
+import { StatusBadge, StatusText } from "../components/status";
 import {
     articleOverviewFallbackPath,
     getAdminArticleOverviewImageMeta,
@@ -13,14 +17,13 @@ import {
 } from "../lib/api/site-assets";
 import { publicPath } from "../lib/public-path";
 import { useAdmin } from "./admin-context";
-import { AdminPanel, Badge, describeError, ErrorText, formatDate, LoadingState } from "./admin-ui";
+import { describeError, ErrorText, formatDate, LoadingState } from "./admin-ui";
 
 const fallbackArticleOverviewImage = publicPath(articleOverviewFallbackPath);
 const maxImageBytes = 5 * 1024 * 1024;
 
 export default function ArticleOverviewImageEditor() {
     const { mfaCode } = useAdmin();
-    const fileInputRef = useRef<HTMLInputElement>(null);
     const [imageUrl, setImageUrl] = useState(fallbackArticleOverviewImage);
     const [metadata, setMetadata] = useState<SiteAssetMetadata | null>(null);
     const [hasCustomImage, setHasCustomImage] = useState(false);
@@ -72,21 +75,17 @@ export default function ArticleOverviewImageEditor() {
         };
     }, [selectedFile]);
 
-    function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-        const file = event.target.files?.[0];
-        if (!file) return;
+    function handleFileSelected(file: File) {
         setError(null);
         setNotice(null);
         setLocalPreview(null);
         if (!["image/png", "image/jpeg"].includes(file.type)) {
             setSelectedFile(null);
-            event.currentTarget.value = "";
             setError("請選擇 PNG 或 JPEG 圖片。");
             return;
         }
         if (file.size > maxImageBytes) {
             setSelectedFile(null);
-            event.currentTarget.value = "";
             setError("圖片大小不可超過 5 MB。");
             return;
         }
@@ -107,7 +106,6 @@ export default function ArticleOverviewImageEditor() {
             setImageUrl(getArticleOverviewImageUrl(data.updated_at));
             setSelectedFile(null);
             setLocalPreview(null);
-            if (fileInputRef.current) fileInputRef.current.value = "";
             setNotice("文章總覽主視覺已更新，前台重新整理後會套用新圖片。");
         } catch (cause) {
             setError(describeError(cause));
@@ -123,7 +121,6 @@ export default function ArticleOverviewImageEditor() {
         if (!hasCustomImage) {
             setSelectedFile(null);
             setLocalPreview(null);
-            if (fileInputRef.current) fileInputRef.current.value = "";
             setNotice("目前已使用預設圖片。");
             return;
         }
@@ -136,7 +133,6 @@ export default function ArticleOverviewImageEditor() {
             setImageUrl(fallbackArticleOverviewImage);
             setSelectedFile(null);
             setLocalPreview(null);
-            if (fileInputRef.current) fileInputRef.current.value = "";
             setNotice("已恢復文章總覽的預設圖片。");
         } catch (cause) {
             setError(describeError(cause));
@@ -148,23 +144,19 @@ export default function ArticleOverviewImageEditor() {
     const previewImage = localPreview ?? imageUrl;
 
     return (
-        <AdminPanel className="sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                    <h2 className="font-serif text-xl text-ink">廣告中心</h2>
-                    <p className="mt-2 max-w-2xl font-sans text-sm leading-6 text-copy-muted">
-                        目前用來管理文章總覽主視覺；未來可在此擴充廣告素材、版位與曝光設定。上傳後會儲存在後端，不需要再修改程式碼源碼。
-                    </p>
-                </div>
-                <Badge tone={hasCustomImage ? "positive" : "neutral"}>
+        <Card
+            title="文章總覽主視覺"
+            description="上傳後會儲存在後端，不需要再修改程式碼；未來可在此擴充廣告素材、版位與曝光設定。"
+            actions={
+                <StatusBadge tone={hasCustomImage ? "success" : "neutral"}>
                     {hasCustomImage ? "已使用自訂圖片" : "使用預設圖片"}
-                </Badge>
-            </div>
-
+                </StatusBadge>
+            }
+        >
             {loading ? (
                 <LoadingState label="載入主視覺設定中…" />
             ) : (
-                <div className="mt-5 grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)] lg:items-start">
+                <div className="mt-6 grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)] lg:items-start">
                     <div className="min-w-0">
                         <div className="relative aspect-[1891/831] w-full max-w-full overflow-hidden rounded-[15%] bg-surface">
                             <Image
@@ -176,7 +168,7 @@ export default function ArticleOverviewImageEditor() {
                                 className="object-contain"
                             />
                         </div>
-                        <p className="mt-2 font-sans text-xs text-copy-muted">
+                        <p className="mt-2 font-sans text-sm text-copy-muted">
                             {selectedFile
                                 ? "這是尚未儲存的本機預覽。"
                                 : metadata?.updated_at
@@ -185,40 +177,34 @@ export default function ArticleOverviewImageEditor() {
                         </p>
                     </div>
 
-                    <div className="min-w-0 rounded-[var(--radius-small)] border border-ink/10 bg-ink/[0.02] p-4 sm:p-5">
-                        <label
-                            htmlFor="article-overview-image"
-                            className="font-sans text-sm font-bold text-ink"
+                    <div className="flex min-w-0 flex-col gap-5 rounded-[var(--radius-control)] bg-ink/[0.03] p-4 sm:p-5">
+                        <Field
+                            label="選擇替換圖片"
+                            hint="支援 PNG、JPEG，大小上限 5 MB。建議使用接近 1891 × 831 的寬幅圖片，手機畫面會自動縮放到可用寬度。"
                         >
-                            選擇替換圖片
-                        </label>
-                        <input
-                            ref={fileInputRef}
-                            id="article-overview-image"
-                            type="file"
-                            accept="image/png,image/jpeg"
-                            onChange={handleFileChange}
-                            className="mt-3 block w-full min-w-0 font-sans text-sm text-ink file:mr-3 file:rounded-full file:border-0 file:bg-ink file:px-4 file:py-2 file:font-sans file:text-sm file:font-bold file:text-surface hover:file:bg-ink/80"
-                        />
-                        <p className="mt-3 font-sans text-xs leading-5 text-copy-muted">
-                            支援 PNG、JPEG，大小上限 5 MB。建議使用接近 1891 × 831
-                            的寬幅圖片，手機畫面會自動縮放到可用寬度。
-                        </p>
-                        <div className="mt-5 flex flex-wrap justify-end gap-2">
+                            <FileUpload
+                                accept="image/png,image/jpeg"
+                                label="選擇圖片"
+                                onFileSelected={handleFileSelected}
+                                disabled={saving}
+                                fileName={selectedFile?.name}
+                            />
+                        </Field>
+                        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                             <Button
                                 type="button"
                                 variant="secondary"
+                                size="sm"
                                 onClick={() => void handleReset()}
                                 disabled={saving || (!hasCustomImage && !selectedFile)}
-                                className="h-10 px-4 font-sans text-sm"
                             >
                                 恢復預設
                             </Button>
                             <Button
                                 type="button"
+                                size="sm"
                                 onClick={() => void handleUpload()}
                                 disabled={saving || !selectedFile}
-                                className="h-10 px-4 font-sans text-sm"
                             >
                                 {saving ? "處理中…" : "上傳並套用"}
                             </Button>
@@ -227,12 +213,10 @@ export default function ArticleOverviewImageEditor() {
                 </div>
             )}
 
-            {error ? (
-                <div className="mt-4">
-                    <ErrorText>{error}</ErrorText>
-                </div>
-            ) : null}
-            {notice ? <p className="mt-4 font-sans text-sm text-green-700">{notice}</p> : null}
-        </AdminPanel>
+            <div className="mt-5 flex flex-col gap-3">
+                <ErrorText>{error}</ErrorText>
+                <StatusText tone="success">{notice}</StatusText>
+            </div>
+        </Card>
     );
 }

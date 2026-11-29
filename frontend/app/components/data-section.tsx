@@ -35,7 +35,9 @@ export default function DataSection() {
                     };
                     next[1] = {
                         ...next[1],
-                        number: publicStatsResult.value.data.registered_accounts.toLocaleString("zh-TW")
+                        number: publicStatsResult.value.data.registered_accounts.toLocaleString(
+                            "zh-TW"
+                        )
                     };
                 }
                 if (discordResult.status === "fulfilled") {

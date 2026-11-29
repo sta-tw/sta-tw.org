@@ -5,8 +5,11 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"sta-backend/internal/admissions"
@@ -20,6 +23,11 @@ var (
 	ErrInvalidStatus      = errors.New("invalid result status")
 	ErrAdminRequired      = errors.New("administrator role is required")
 	ErrInvalidWillingness = errors.New("willingness must be 0, 20, 40, 60, 80, or 100")
+	ErrResultUnavailable  = errors.New("published result is not available")
+
+	ErrCandidateNumberLocked = errors.New("candidate number is locked")
+	ErrCandidateNumberNotSet = errors.New("candidate number is not set")
+	ErrCorrectionPending     = errors.New("a correction request is already pending")
 )
 
 var validWillingness = map[int16]struct{}{0: {}, 20: {}, 40: {}, 60: {}, 80: {}, 100: {}}
@@ -57,8 +65,43 @@ type Report struct {
 	CandidateNumberSet    bool      `json:"candidate_number_set"`
 }
 
+// BoardEntry is one anonymous row of a program's published result board.
+// It intentionally carries no candidate number, name, account, or row ID.
+type BoardEntry struct {
+	Label        string `json:"label"`
+	ResultStatus string `json:"result_status"`
+	Registered   bool   `json:"registered"`
+	Willingness  *int16 `json:"willingness,omitempty"`
+	IsMe         bool   `json:"is_me"`
+}
+
+// BoardLabel renders the public label for a board row.
+func BoardLabel(status string, officialRank *int) string {
+	if status == ResultStatusAdmitted {
+		return "正取"
+	}
+	if officialRank != nil {
+		return "備取 " + strconv.Itoa(*officialRank)
+	}
+	return "備取"
+}
+
 type CandidateNumberInput struct {
-	CandidateNumber string `json:"candidate_number"`
+	CandidateNumber string  `json:"candidate_number"`
+	CandidateName   *string `json:"candidate_name"`
+}
+
+func NormalizeCandidateName(value string) (string, error) {
+	name := strings.TrimSpace(value)
+	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 100 {
+		return "", ErrInvalidInput
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return "", ErrInvalidInput
+		}
+	}
+	return name, nil
 }
 
 type WillingnessInput struct {
@@ -249,10 +292,12 @@ func validBatchStatus(status string) bool {
 }
 
 type Repository interface {
-	SetCandidateNumber(context.Context, uuid.UUID, uuid.UUID, []byte, []byte, string) error
+	SetCandidateNumber(context.Context, uuid.UUID, uuid.UUID, []byte, []byte, bool, []byte, string) error
 	GetReport(context.Context, uuid.UUID, uuid.UUID) (Report, error)
+	GetBoard(context.Context, uuid.UUID, uuid.UUID) ([]BoardEntry, error)
 	ListInquiries(context.Context, uuid.UUID, uuid.UUID) ([]Inquiry, error)
 	SetWillingness(context.Context, uuid.UUID, uuid.UUID, int16, *uuid.UUID) (WillingnessResponse, error)
+	CorrectionRepository
 }
 
 type Importer interface {

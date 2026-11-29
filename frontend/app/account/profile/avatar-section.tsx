@@ -84,7 +84,7 @@ function AvatarEditor({ profile }: { profile: Profile }) {
                 />
                 <span
                     aria-hidden
-                    className="absolute right-1 bottom-1 inline-flex size-9 items-center justify-center rounded-full border border-ink/10 bg-surface text-ink shadow-[var(--shadow-card)]"
+                    className="absolute right-1 bottom-1 inline-flex size-9 items-center justify-center rounded-full border border-ink/10 bg-surface text-ink"
                 >
                     <Camera className="size-5" />
                 </span>
@@ -92,7 +92,7 @@ function AvatarEditor({ profile }: { profile: Profile }) {
             <div className="flex min-w-0 flex-col gap-3">
                 <Field
                     label={<span className="sr-only">大頭貼圖片</span>}
-                    hint="圖片比例為 1:1（非正方形會自動置中裁切），PNG 或 JPEG，2 MB 以內。"
+                    hint="圖片比例為 1:1，PNG 或 JPEG，2 MB 以內。"
                     error={error}
                 >
                     <FileUpload

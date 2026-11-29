@@ -43,7 +43,8 @@ const faqItems: FaqItem[] = [
         question: "沒有學校信箱怎麼辦？",
         answer: (
             <>
-                一般註冊需要 *.edu.tw 學校信箱：註冊時會同時填聯絡信箱和學校信箱，系統會寄一封設定密碼的連結到學校信箱，完成設定後帳號才會啟用。
+                一般註冊需要 *.edu.tw
+                學校信箱：註冊時會同時填聯絡信箱和學校信箱，系統會寄一封設定密碼的連結到學校信箱，完成設定後帳號才會啟用。
                 <br />
                 自學生或其他沒有學校信箱的特殊情形，可以填{" "}
                 <Link href="/apply" className="underline underline-offset-4 hover:text-ink">
@@ -138,7 +139,7 @@ export default function FaqAccordion() {
                     key={item.question}
                     id={item.id ?? `faq-${index + 1}`}
                     value={`faq-${index + 1}`}
-                    className="overflow-hidden rounded-[var(--radius-small)] bg-ink/5 text-ink scroll-mt-24"
+                    className="scroll-mt-24 overflow-hidden rounded-[var(--radius-small)] bg-ink/5 text-ink"
                 >
                     <Accordion.Header className="flex">
                         <Accordion.Trigger className="group flex min-h-16 w-full cursor-pointer items-center gap-4 px-5 py-4 text-left font-sans text-lg leading-relaxed transition-colors outline-none hover:bg-ink/5 focus-visible:ring-2 focus-visible:ring-ink/60 focus-visible:ring-inset sm:min-h-18 sm:gap-5 sm:px-8 sm:text-xl">

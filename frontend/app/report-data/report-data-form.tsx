@@ -9,6 +9,8 @@ import Field, { FieldGroup } from "../components/field";
 import FileUpload from "../components/file-upload";
 import IconButton from "../components/icon-button";
 import { Input } from "../components/input";
+import Notice from "../components/notice";
+import RadioGroup from "../components/radio-group";
 import Select from "../components/select";
 import TurnstileWidget from "../components/turnstile-widget";
 import {
@@ -18,19 +20,24 @@ import {
     type PublicContributor
 } from "../lib/api/contributions";
 import { ApiError } from "../lib/api/types";
+import { getDisplayLatestAcademicYear } from "../lib/api/admissions";
 import { currentRocYear, formatBytes, rocYearOptions } from "../lib/format";
 
 const maxFileBytes = 10 * 1024 * 1024;
 const maxUploadFiles = 5;
 const maxContributionRows = 100;
-const latestAcademicYear = Math.max(116, currentRocYear());
-const academicYearOptions = rocYearOptions({ from: 104, to: latestAcademicYear, order: "asc" });
+const fallbackLatestAcademicYear = currentRocYear();
 
 type ProgramCountRow = {
     id: number;
     programName: string;
     peopleCount: string;
 };
+
+const dataInputModes: { value: "manual" | "upload"; label: string }[] = [
+    { value: "manual", label: "手動填寫科系與人數" },
+    { value: "upload", label: "上傳資料檔" }
+];
 
 const categories: { value: ContributionCategory; label: string }[] = [
     {
@@ -55,7 +62,9 @@ function contributionErrorMessage(cause: unknown): string {
     if (cause instanceof ApiError) {
         switch (cause.code) {
             case "invalid_contribution":
-                return "資料格式不完整，請檢查學年度、聯絡信箱和必填欄位。人數資料請擇一手動填寫或上傳。";
+                return "資料格式不完整，請檢查學年度、聯絡信箱和必填欄位。人數資料請擇一手動填寫或上傳資料檔。";
+            case "evidence_required":
+                return "人數回報必須附上佐證資料，請選擇檔案後再送出。";
             case "invalid_file":
                 return "檔案格式不支援，或超過 5 個／單檔 10 MB 的限制。";
             case "malware_detected":
@@ -79,8 +88,11 @@ function contributionErrorMessage(cause: unknown): string {
 }
 
 export default function ReportDataForm() {
+    const [latestAcademicYear, setLatestAcademicYear] = useState(fallbackLatestAcademicYear);
+    const academicYearTouched = useRef(false);
+    const academicYearOptions = rocYearOptions({ from: 104, to: latestAcademicYear, order: "asc" });
     const [category, setCategory] = useState<ContributionCategory>("applicants");
-    const [yearChoice, setYearChoice] = useState(String(latestAcademicYear));
+    const [yearChoice, setYearChoice] = useState(String(fallbackLatestAcademicYear));
     const [brochureFile, setBrochureFile] = useState<File | null>(null);
     const [nickname, setNickname] = useState("");
     const [publishNickname, setPublishNickname] = useState(false);
@@ -94,6 +106,7 @@ export default function ReportDataForm() {
         { id: 1, programName: "", peopleCount: "" }
     ]);
     const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
+    const [evidenceFiles, setEvidenceFiles] = useState<File[]>([]);
     const [contributors, setContributors] = useState<PublicContributor[]>([]);
     const [turnstileToken, setTurnstileToken] = useState("");
     const [resetSignal, setResetSignal] = useState(0);
@@ -101,6 +114,16 @@ export default function ReportDataForm() {
 
     useEffect(() => {
         const controller = new AbortController();
+        getDisplayLatestAcademicYear({ signal: controller.signal })
+            .then((year) => {
+                if (controller.signal.aborted) return;
+                const latest = year >= 104 ? year : fallbackLatestAcademicYear;
+                setLatestAcademicYear(latest);
+                if (!academicYearTouched.current) setYearChoice(String(latest));
+            })
+            .catch(() => {
+                // Keep the form usable with the current ROC year if the setting is unavailable.
+            });
         listPublicContributors(controller.signal)
             .then((response) => setContributors(response.data))
             .catch(() => {
@@ -131,21 +154,31 @@ export default function ReportDataForm() {
             return;
         }
 
-        if (category !== "historical_brochure" && dataInputMode === "upload") {
-            if (uploadedFiles.length === 0) {
-                setNotice("請選擇要上傳的資料檔。");
+        const dataFiles =
+            category !== "historical_brochure" && dataInputMode === "upload" ? uploadedFiles : [];
+
+        if (category !== "historical_brochure") {
+            if (evidenceFiles.length === 0) {
+                setNotice("請上傳佐證資料，讓管理員能確認回報內容。");
                 return;
             }
-            if (uploadedFiles.length > maxUploadFiles) {
-                setNotice(`最多可上傳 ${maxUploadFiles} 個檔案。`);
+            if (dataFiles.length + evidenceFiles.length > maxUploadFiles) {
+                setNotice(`資料檔與佐證檔合計最多可上傳 ${maxUploadFiles} 個檔案。`);
                 return;
             }
-            if (uploadedFiles.some((file) => file.size > maxFileBytes)) {
+            if ([...dataFiles, ...evidenceFiles].some((file) => file.size > maxFileBytes)) {
                 setNotice("每個檔案大小不能超過 10 MB，請移除超過上限的檔案。");
                 return;
             }
-            for (const file of uploadedFiles) formData.append("file", file, file.name);
-        } else if (category !== "historical_brochure") {
+            if (dataInputMode === "upload" && dataFiles.length === 0) {
+                setNotice("請選擇要上傳的資料檔。");
+                return;
+            }
+            for (const file of dataFiles) formData.append("file", file, file.name);
+            for (const file of evidenceFiles) formData.append("evidence_file", file, file.name);
+        }
+
+        if (category !== "historical_brochure" && dataInputMode === "manual") {
             const invalidRow = programRows.findIndex((row) => {
                 const countText = row.peopleCount.trim();
                 const people = Number(countText);
@@ -195,9 +228,15 @@ export default function ReportDataForm() {
     if (submitted) {
         return (
             <main className="flex flex-1 border-y border-ink/10 bg-background px-5 py-10 sm:px-6 sm:py-14">
-                <section className="mx-auto w-full max-w-4xl self-start border-l-4 border-l-accent-green-strong px-5 py-5 sm:px-7 sm:py-6">
-                    <h1 className="font-serif text-2xl text-ink sm:text-3xl">資料已送出</h1>
-                    <p className="mt-2 font-sans leading-7 text-copy-muted">
+                <Notice
+                    tone="success"
+                    role="status"
+                    className="mx-auto w-full max-w-4xl self-start p-5 sm:p-7"
+                >
+                    <h1 className="font-sans text-2xl font-medium text-ink sm:text-3xl">
+                        資料已送出
+                    </h1>
+                    <p className="mt-2 font-sans text-base leading-7 text-ink">
                         感謝你協助提供特殊選才資料。聯絡信箱將用於身分驗證與後續追蹤，不會公開。
                     </p>
                     <p className="mt-2 font-sans text-sm leading-6 text-copy-muted">
@@ -221,7 +260,7 @@ export default function ReportDataForm() {
                     >
                         回到首頁
                     </Link>
-                </section>
+                </Notice>
             </main>
         );
     }
@@ -247,14 +286,8 @@ export default function ReportDataForm() {
                 </header>
 
                 <div>
-                    <section
-                        className="mb-6 border-l-2 border-l-accent-yellow-strong bg-accent-yellow-light/15 px-4 py-3"
-                        aria-labelledby="contribution-help"
-                    >
-                        <p
-                            id="contribution-help"
-                            className="font-sans text-sm leading-6 text-ink/80"
-                        >
+                    <Notice tone="warning" className="mb-6">
+                        <p id="contribution-help">
                             避免重複回報，請先
                             <Link
                                 href="/report-data/records"
@@ -262,9 +295,9 @@ export default function ReportDataForm() {
                             >
                                 查看資料清單
                             </Link>
-                            。 每次回報一間學校；人數資料可手動填寫或上傳檔案，擇一即可。
+                            。每次回報一間學校；人數資料可手動填寫或上傳檔案，擇一即可。
                         </p>
-                    </section>
+                    </Notice>
                     <form
                         onSubmit={handleSubmit}
                         className="divide-y divide-ink/10 border-y border-ink/15"
@@ -275,7 +308,10 @@ export default function ReportDataForm() {
                                 <Select
                                     name="academic_year"
                                     value={yearChoice}
-                                    onChange={(event) => setYearChoice(event.target.value)}
+                                    onChange={(event) => {
+                                        academicYearTouched.current = true;
+                                        setYearChoice(event.target.value);
+                                    }}
                                     options={academicYearOptions}
                                 />
                             </Field>
@@ -289,86 +325,38 @@ export default function ReportDataForm() {
                         </section>
 
                         <section className="px-4 py-5 sm:px-6 sm:py-6">
-                            <FieldGroup
-                                label="資料類別"
-                                required
-                                className="block"
-                                legendClassName="mb-0 font-bold sm:text-lg"
-                            >
-                                <div className="mt-3 divide-y divide-ink/10 border-y border-ink/10">
-                                    {categories.map((option) => (
-                                        <label
-                                            key={option.value}
-                                            className={
-                                                "flex min-w-0 cursor-pointer items-center gap-3 border-l-4 px-3 py-3 transition-colors " +
-                                                (category === option.value
-                                                    ? "border-l-accent-green-strong bg-accent-green/20"
-                                                    : "border-l-transparent hover:bg-accent-green/10")
-                                            }
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="category_choice"
-                                                value={option.value}
-                                                checked={category === option.value}
-                                                onChange={() => {
-                                                    setCategory(option.value);
-                                                    setBrochureFile(null);
-                                                    setUploadedFiles([]);
-                                                }}
-                                                className="mt-1 size-4 shrink-0 accent-ink"
-                                            />
-                                            <span className="min-w-0 flex-1 font-sans font-bold text-ink">
-                                                {option.label}
-                                            </span>
-                                        </label>
-                                    ))}
-                                </div>
+                            <FieldGroup label="資料類別" required>
+                                <RadioGroup
+                                    name="category_choice"
+                                    options={categories}
+                                    value={category}
+                                    onValueChange={(value) => {
+                                        setCategory(value as ContributionCategory);
+                                        setBrochureFile(null);
+                                        setUploadedFiles([]);
+                                        setEvidenceFiles([]);
+                                    }}
+                                />
                             </FieldGroup>
                         </section>
 
                         {isCountContribution ? (
                             <section className="grid gap-5 px-4 py-5 sm:px-6 sm:py-6">
-                                <FieldGroup
-                                    label="資料提供方式"
-                                    required
-                                    className="block"
-                                    legendClassName="mb-0 font-bold sm:text-lg"
-                                >
-                                    <div className="mt-3 divide-y divide-ink/10 border-y border-ink/10">
-                                        <label
-                                            className={`flex cursor-pointer items-center gap-3 border-l-4 px-3 py-3 font-sans text-sm font-bold text-ink transition-colors ${dataInputMode === "manual" ? "border-l-accent-green-strong bg-accent-green/20" : "border-l-transparent hover:bg-accent-green/10"}`}
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="data_input_mode"
-                                                value="manual"
-                                                checked={dataInputMode === "manual"}
-                                                onChange={() => setDataInputMode("manual")}
-                                                className="size-4 accent-ink"
-                                            />
-                                            手動填寫科系與人數
-                                        </label>
-                                        <label
-                                            className={`flex cursor-pointer items-center gap-3 border-l-4 px-3 py-3 font-sans text-sm font-bold text-ink transition-colors ${dataInputMode === "upload" ? "border-l-accent-green-strong bg-accent-green/20" : "border-l-transparent hover:bg-accent-green/10"}`}
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="data_input_mode"
-                                                value="upload"
-                                                checked={dataInputMode === "upload"}
-                                                onChange={() => setDataInputMode("upload")}
-                                                className="size-4 accent-ink"
-                                            />
-                                            上傳資料檔
-                                        </label>
-                                    </div>
+                                <FieldGroup label="資料提供方式" required>
+                                    <RadioGroup
+                                        name="data_input_mode"
+                                        options={dataInputModes}
+                                        value={dataInputMode}
+                                        onValueChange={(value) =>
+                                            setDataInputMode(value as "manual" | "upload")
+                                        }
+                                    />
                                     {dataInputMode === "manual" ? (
                                         <>
-                                            <p className="mt-3 font-sans text-sm leading-6 text-copy-muted">
+                                            <p className="font-sans text-sm leading-6 text-copy-muted">
                                                 科系名稱請填「系」前的文字，人數請填整數。
                                             </p>
-                                            <div className="mt-3 grid gap-2">
+                                            <div className="grid gap-2">
                                                 {programRows.map((row, index) => (
                                                     <div
                                                         key={row.id}
@@ -467,7 +455,7 @@ export default function ReportDataForm() {
                                                 onClick={addProgramRow}
                                                 disabled={programRows.length >= maxContributionRows}
                                                 size="sm"
-                                                className="mt-3 gap-2"
+                                                className="gap-2 self-start"
                                             >
                                                 <Plus aria-hidden className="size-4" />
                                                 新增
@@ -477,8 +465,20 @@ export default function ReportDataForm() {
                                         <MultiFileInput
                                             files={uploadedFiles}
                                             onFilesChange={setUploadedFiles}
+                                            inputLabel="選擇資料檔"
                                         />
                                     )}
+                                </FieldGroup>
+                                <FieldGroup label="佐證資料" required>
+                                    <p className="font-sans text-sm leading-6 text-copy-muted">
+                                        請提供能支持人數回報的檔案，例如學校公告、榜單或官方統計資料。資料檔與佐證檔合計最多
+                                        5 個，每個檔案上限 10 MB。
+                                    </p>
+                                    <MultiFileInput
+                                        files={evidenceFiles}
+                                        onFilesChange={setEvidenceFiles}
+                                        inputLabel="選擇佐證檔案"
+                                    />
                                 </FieldGroup>
                             </section>
                         ) : (
@@ -550,12 +550,9 @@ export default function ReportDataForm() {
                             </label>
 
                             {notice ? (
-                                <p
-                                    role="alert"
-                                    className="border-l-2 border-danger bg-danger/5 px-3 py-2.5 font-sans text-sm text-danger"
-                                >
+                                <Notice tone="danger" role="alert">
                                     {notice}
-                                </p>
+                                </Notice>
                             ) : null}
 
                             <TurnstileWidget
@@ -611,17 +608,19 @@ export default function ReportDataForm() {
 
 function MultiFileInput({
     files,
-    onFilesChange
+    onFilesChange,
+    inputLabel
 }: {
     files: File[];
     onFilesChange: (files: File[]) => void;
+    inputLabel: string;
 }) {
     return (
-        <div className="mt-3">
+        <div>
             <FileUpload
                 multiple
                 accept=".pdf,.csv,.tsv,.txt,.json,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp"
-                label={files.length > 0 ? `已選擇 ${files.length} 個檔案` : "選擇資料檔"}
+                label={files.length > 0 ? `已選擇 ${files.length} 個檔案` : inputLabel}
                 onFilesSelected={onFilesChange}
             />
             {files.length > 0 ? (

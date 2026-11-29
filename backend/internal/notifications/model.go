@@ -19,6 +19,7 @@ type Notification struct {
 	Kind      string     `json:"kind"`
 	Title     string     `json:"title"`
 	Body      string     `json:"body"`
+	Link      string     `json:"link,omitempty"`
 	ReadAt    *time.Time `json:"read_at,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 }

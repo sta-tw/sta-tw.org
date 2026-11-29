@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Noto_Sans_TC, Noto_Serif_TC } from "next/font/google";
+import { headers } from "next/headers";
 import Script from "next/script";
 import "./globals.css";
+import CspNonceProvider from "./components/csp-nonce-provider";
 import SiteChrome from "./site-chrome";
 
 const notoSansTC = Noto_Sans_TC({
@@ -26,11 +28,13 @@ export const metadata: Metadata = {
     description: "特殊選才資源網 - 提供文章與簡章搜尋等服務"
 };
 
-export default function RootLayout({
+export default async function RootLayout({
     children
 }: Readonly<{
     children: React.ReactNode;
 }>) {
+    const nonce = (await headers()).get("x-nonce") ?? undefined;
+
     return (
         <html
             lang="zh-TW"
@@ -46,8 +50,9 @@ export default function RootLayout({
                 <Script
                     src="https://www.googletagmanager.com/gtag/js?id=G-GWKZZZZPMC"
                     strategy="afterInteractive"
+                    nonce={nonce}
                 />
-                <Script id="gtag-init" strategy="afterInteractive">
+                <Script id="gtag-init" strategy="afterInteractive" nonce={nonce}>
                     {`
                         window.dataLayer = window.dataLayer || [];
                         function gtag(){dataLayer.push(arguments);}
@@ -55,7 +60,19 @@ export default function RootLayout({
                         gtag('config', 'G-GWKZZZZPMC');
                     `}
                 </Script>
-                <SiteChrome>{children}</SiteChrome>
+                <Script id="clarity-init" strategy="afterInteractive" nonce={nonce}>
+                    {`
+                        (function(c,l,a,r,i,t,y){
+                            c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+                            t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+                            t.nonce=${JSON.stringify(nonce ?? "")};
+                            y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+                        })(window, document, "clarity", "script", "zdhr3f0221");
+                    `}
+                </Script>
+                <CspNonceProvider nonce={nonce ?? null}>
+                    <SiteChrome>{children}</SiteChrome>
+                </CspNonceProvider>
             </body>
         </html>
     );
