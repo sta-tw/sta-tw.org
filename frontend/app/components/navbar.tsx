@@ -126,12 +126,6 @@ function DesktopNavigation({ account }: { account: CurrentAccountState }) {
                         {link.label}
                     </Link>
                 ))}
-                <Link
-                    href="/report-data"
-                    className="hidden font-sans text-nav tracking-[-0.1px] text-ink/75 transition-colors hover:text-ink xl:inline-flex"
-                >
-                    資料回報
-                </Link>
                 <RelatedSitesDesktopMenu />
             </div>
 
@@ -256,9 +250,6 @@ function MobileNavigation({
                         {link.label}
                     </Link>
                 ))}
-                <Link href="/report-data" onClick={onNavigate} className={mobileLinkClass}>
-                    資料回報
-                </Link>
                 <RelatedSitesMobileMenu onNavigate={onNavigate} />
             </nav>
 
