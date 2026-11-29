@@ -1,4 +1,4 @@
-import { apiFetch } from "./client";
+import { API_BASE_URL, apiFetch, apiUpload } from "./client";
 import { ApiError } from "./types";
 
 export interface ReactionTally {
@@ -19,6 +19,9 @@ export interface Experience {
     created_at: string;
     updated_at: string;
     tags?: string[];
+    /** Author-written card summary; "" when the body excerpt should be used. */
+    summary?: string;
+    thumbnail?: ExperienceThumbnail;
     reactions?: ReactionTally[];
 }
 
@@ -33,6 +36,8 @@ export interface ExperienceInput {
     author_type: string;
     admission_outcome: string;
     tags: string[];
+    summary: string;
+    thumbnail: ExperienceThumbnail;
 }
 
 /** Rough reading time at about 300 CJK characters a minute. */
@@ -58,9 +63,8 @@ export type ExperienceThumbnail =
 
 export interface ExperienceExtras {
     tags: string[];
-    /** Derived from the saved body; the API has no separate summary field. */
+    /** The author's summary; "" means cards fall back to the body excerpt. */
     summary: string;
-    /** Derived from the first Markdown image; uploaded thumbnails are unsupported. */
     thumbnail: ExperienceThumbnail;
 }
 
@@ -72,8 +76,14 @@ export function firstBodyImage(body: string) {
     return body.match(/!\[[^\]]*\]\((https?:\/\/[^\s)]+)/)?.[1];
 }
 
+/** Uploaded thumbnails come back as API paths (/api/v1/experience-thumbnails/…). */
+function resolveThumbnailUrl(url: string) {
+    return url.startsWith("/api/") ? `${API_BASE_URL}${url}` : url;
+}
+
 export function experienceThumbnailUrl(experience: Pick<TaggedExperience, "body" | "thumbnail">) {
     const { thumbnail } = experience;
+    if (thumbnail.source === "upload") return resolveThumbnailUrl(thumbnail.url);
     return thumbnail.source === "body" ? firstBodyImage(experience.body) : undefined;
 }
 
@@ -93,13 +103,23 @@ export const experienceExcerpt = (experience: Pick<TaggedExperience, "body" | "s
     experience.summary.trim() || excerptOf(experience.body);
 
 function withExtras<T extends Experience>(experience: T): T & ExperienceExtras {
-    const image = firstBodyImage(experience.body);
     return {
         ...experience,
         tags: experience.tags ?? [],
-        summary: excerptOf(experience.body),
-        thumbnail: image ? { source: "body" } : { source: "none" }
+        summary: experience.summary?.trim() ?? "",
+        thumbnail: experience.thumbnail ?? { source: "body" }
     };
+}
+
+export const EXPERIENCE_THUMBNAIL_MAX_BYTES = 5 * 1024 * 1024;
+export const EXPERIENCE_THUMBNAIL_ACCEPT = "image/png,image/jpeg,image/webp";
+
+/** POST /api/v1/experiences/thumbnails — multipart `file`; the returned
+ * url is what `thumbnail: {source: "upload", url}` refers to. */
+export function uploadExperienceThumbnail(file: File) {
+    const formData = new FormData();
+    formData.set("file", file, file.name);
+    return apiUpload<{ data: { url: string } }>("/api/v1/experiences/thumbnails", formData);
 }
 
 /** GET /api/v1/experiences — public, keyset paginated. */

@@ -9,18 +9,26 @@ import ExperienceCard from "../../../components/experience-card";
 import Field, { FieldGroup } from "../../../components/field";
 import FileUpload from "../../../components/file-upload";
 import { Input, Textarea } from "../../../components/input";
+import RadioGroup from "../../../components/radio-group";
 import Select from "../../../components/select";
 import { ErrorText, Resource, StatusText } from "../../../components/status";
 import { ToggleChipGroup } from "../../../components/toggle-chip";
 import {
     createExperience,
     createExperienceRevision,
+    EXPERIENCE_SUMMARY_MAX_LENGTH,
     EXPERIENCE_TAG_LIMIT,
+    EXPERIENCE_THUMBNAIL_ACCEPT,
+    EXPERIENCE_THUMBNAIL_MAX_BYTES,
     EXPERIENCE_TITLE_MAX_LENGTH,
+    experienceThumbnailUrl,
+    firstBodyImage,
     getMyExperience,
     listExperienceTags,
     normalizeTags,
     submitExperienceRevision,
+    uploadExperienceThumbnail,
+    type ExperienceThumbnail,
     type MyExperience
 } from "../../../lib/api/content";
 import {
@@ -78,9 +86,13 @@ export default function ExperienceEditor() {
 function EditorForm({ experience }: { experience: MyExperience | null }) {
     const router = useRouter();
     const [title, setTitle] = useState(experience?.title ?? "");
+    const [summary, setSummary] = useState(experience?.summary ?? "");
     const [body, setBody] = useState(experience?.body ?? "");
     const [authorType, setAuthorType] = useState(blank(experience?.author_type));
     const [outcome, setOutcome] = useState(blank(experience?.admission_outcome));
+    const [thumbnail, setThumbnail] = useState<ExperienceThumbnail>(
+        experience?.thumbnail ?? { source: "body" }
+    );
     const [tags, setTags] = useState<string[]>(experience?.tags ?? []);
     const [showErrors, setShowErrors] = useState(false);
     const { pending, error, run } = useAction();
@@ -89,7 +101,9 @@ function EditorForm({ experience }: { experience: MyExperience | null }) {
     const errors = {
         title: title.trim() ? null : "請輸入標題。",
         body: body.trim() ? null : "請輸入內文，或從檔案匯入。",
-        tags: tags.length > 0 ? null : "請至少加入一個關鍵字。"
+        tags: tags.length > 0 ? null : "請至少加入一個關鍵字。",
+        thumbnail:
+            thumbnail.source === "upload" && !thumbnail.url ? "請上傳縮圖，或改選其他選項。" : null
     };
     const valid = Object.values(errors).every((message) => !message);
     const shown = (message: string | null) => (showErrors ? message : null);
@@ -102,6 +116,8 @@ function EditorForm({ experience }: { experience: MyExperience | null }) {
             body,
             author_type: authorType,
             admission_outcome: outcome,
+            summary: summary.trim(),
+            thumbnail,
             tags
         };
         void run(async () => {
@@ -122,18 +138,7 @@ function EditorForm({ experience }: { experience: MyExperience | null }) {
                 save(false);
             }}
         >
-            <ImportPanel
-                onImport={(imported) => {
-                    if (imported.title) {
-                        setTitle(imported.title.slice(0, EXPERIENCE_TITLE_MAX_LENGTH));
-                    }
-                    setBody(imported.body);
-                    if (imported.tags.length) setTags(normalizeTags([...tags, ...imported.tags]));
-                }}
-                hasContent={Boolean(title.trim() || body.trim())}
-            />
-
-            <div className="flex flex-col gap-6 border-t border-ink/10 pt-8">
+            <div className="flex flex-col gap-6">
                 <Field
                     label="標題"
                     required
@@ -145,6 +150,16 @@ function EditorForm({ experience }: { experience: MyExperience | null }) {
                         maxLength={EXPERIENCE_TITLE_MAX_LENGTH}
                         placeholder="從檔案匯入時會自動帶入"
                         onChange={(event) => setTitle(event.target.value)}
+                    />
+                </Field>
+                <Field label="摘要" hint="顯示在文章卡片上；留空時使用內文開頭。">
+                    <Textarea
+                        value={summary}
+                        rows={3}
+                        maxLength={EXPERIENCE_SUMMARY_MAX_LENGTH}
+                        placeholder={`用幾句話介紹這篇文章，上限 ${EXPERIENCE_SUMMARY_MAX_LENGTH} 字`}
+                        onChange={(event) => setSummary(event.target.value)}
+                        className="min-h-24"
                     />
                 </Field>
                 <Field
@@ -160,6 +175,17 @@ function EditorForm({ experience }: { experience: MyExperience | null }) {
                         className="min-h-80 font-mono text-sm sm:text-base"
                     />
                 </Field>
+                <ImportPanel
+                    onImport={(imported) => {
+                        if (imported.title) {
+                            setTitle(imported.title.slice(0, EXPERIENCE_TITLE_MAX_LENGTH));
+                        }
+                        setBody(imported.body);
+                        if (imported.tags.length)
+                            setTags(normalizeTags([...tags, ...imported.tags]));
+                    }}
+                    hasContent={Boolean(title.trim() || body.trim())}
+                />
                 <div className="grid gap-5 sm:grid-cols-2">
                     <Field label="作者身分">
                         <Select
@@ -178,6 +204,12 @@ function EditorForm({ experience }: { experience: MyExperience | null }) {
                         />
                     </Field>
                 </div>
+                <ThumbnailField
+                    value={thumbnail}
+                    onChange={setThumbnail}
+                    bodyImage={firstBodyImage(body)}
+                    error={shown(errors.thumbnail)}
+                />
                 <TagsField tags={tags} onChange={setTags} error={shown(errors.tags)} />
             </div>
 
@@ -194,8 +226,8 @@ function EditorForm({ experience }: { experience: MyExperience | null }) {
                         id: experience?.id ?? "preview",
                         title: title.trim(),
                         body,
-                        summary: "",
-                        thumbnail: { source: "body" },
+                        summary,
+                        thumbnail,
                         tags,
                         updated_at: experience?.updated_at ?? new Date().toISOString()
                     }}
@@ -260,47 +292,106 @@ function ImportPanel({
         });
     }
 
-    const rows = [
-        {
-            title: "上傳 .md 檔案",
-            hint: "用 HackMD 撰寫？在選單選擇「下載 → Markdown」即可取得 .md 檔。",
-            accept: ARTICLE_IMPORT_ACCEPT.markdown
-        },
-        {
-            title: "上傳 .docx 檔案",
-            hint: "用 Word 或 Google Docs 撰寫？另存或下載為 .docx 即可。",
-            accept: ARTICLE_IMPORT_ACCEPT.docx
-        }
-    ];
-
     return (
-        <section aria-labelledby="article-import" className="flex flex-col gap-3">
-            <h2 id="article-import" className="font-sans text-xl font-medium text-ink">
+        <section aria-labelledby="article-import" className="flex flex-col gap-2">
+            <h2 id="article-import" className="font-sans text-base font-medium text-ink">
                 從檔案匯入
                 <span className="ml-2 font-sans text-sm font-normal text-copy-muted">選填</span>
             </h2>
-            <div className="flex flex-col divide-y divide-ink/10 rounded-[var(--radius-panel)] border border-ink/10 bg-surface">
-                {rows.map((row) => (
-                    <div
-                        key={row.title}
-                        className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
-                    >
-                        <div className="min-w-0">
-                            <p className="font-sans text-base font-medium text-ink">{row.title}</p>
-                            <p className="font-sans text-sm text-copy-muted">{row.hint}</p>
-                        </div>
-                        <FileUpload
-                            accept={row.accept}
-                            label="選擇檔案"
-                            disabled={pending !== null}
-                            onFileSelected={pick}
-                        />
-                    </div>
-                ))}
+            <div className="flex flex-col gap-4 rounded-[var(--radius-panel)] border border-ink/10 bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <ul className="flex min-w-0 flex-col gap-1 font-sans text-sm text-copy-muted">
+                    <li>
+                        <span className="font-medium text-ink">.md</span>：用 HackMD
+                        撰寫的話，在選單選「下載 → Markdown」。
+                    </li>
+                    <li>
+                        <span className="font-medium text-ink">.docx</span>：Word 直接另存；Google
+                        Docs 選「檔案 → 下載 → Microsoft Word」。
+                    </li>
+                    <li>
+                        檔案上限 {formatBytes(ARTICLE_IMPORT_MAX_BYTES)}
+                        ，匯入會取代目前的標題與內文。
+                    </li>
+                </ul>
+                <FileUpload
+                    accept={`${ARTICLE_IMPORT_ACCEPT.markdown},${ARTICLE_IMPORT_ACCEPT.docx}`}
+                    label="選擇檔案"
+                    disabled={pending !== null}
+                    onFileSelected={pick}
+                />
             </div>
             <StatusText tone="success">{pending ? "正在讀取檔案…" : status}</StatusText>
             <ErrorText>{error}</ErrorText>
         </section>
+    );
+}
+
+function ThumbnailField({
+    value,
+    onChange,
+    bodyImage,
+    error
+}: {
+    value: ExperienceThumbnail;
+    onChange: (value: ExperienceThumbnail) => void;
+    bodyImage?: string;
+    error: string | null;
+}) {
+    const { pending, error: uploadError, setError, run } = useAction();
+    const uploadedUrl = value.source === "upload" ? value.url : "";
+
+    function upload(file: File) {
+        if (!file.type.startsWith("image/")) return setError("請選擇圖片檔。");
+        if (file.size > EXPERIENCE_THUMBNAIL_MAX_BYTES) {
+            return setError(`圖片超過 ${formatBytes(EXPERIENCE_THUMBNAIL_MAX_BYTES)} 上限。`);
+        }
+        void run(async () => {
+            const { data } = await uploadExperienceThumbnail(file);
+            onChange({ source: "upload", url: data.url });
+        });
+    }
+
+    return (
+        <FieldGroup label="縮圖" error={error ?? uploadError}>
+            <RadioGroup
+                value={value.source}
+                onValueChange={(source) =>
+                    onChange(
+                        source === "upload"
+                            ? { source: "upload", url: uploadedUrl }
+                            : { source: source as "body" | "none" }
+                    )
+                }
+                options={[
+                    {
+                        value: "body",
+                        label: "使用文章內的第一張圖片",
+                        description: bodyImage ? undefined : "目前內文沒有圖片，會先顯示預設圖樣。"
+                    },
+                    { value: "upload", label: "自行上傳圖片" },
+                    { value: "none", label: "不使用縮圖", description: "以預設圖樣代替。" }
+                ]}
+            />
+            {value.source === "upload" && (
+                <div className="flex flex-col gap-3 pl-8">
+                    {value.url && (
+                        // A data/remote URL of unknown size; see ExperienceCard.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                            src={experienceThumbnailUrl({ body: "", thumbnail: value })}
+                            alt="目前的縮圖"
+                            className="aspect-video w-full max-w-xs rounded-[var(--radius-control)] border border-ink/10 object-cover"
+                        />
+                    )}
+                    <FileUpload
+                        accept={EXPERIENCE_THUMBNAIL_ACCEPT}
+                        label={pending ? "上傳中…" : value.url ? "更換圖片" : "上傳圖片"}
+                        disabled={pending !== null}
+                        onFileSelected={upload}
+                    />
+                </div>
+            )}
+        </FieldGroup>
     );
 }
 
