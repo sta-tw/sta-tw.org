@@ -7,10 +7,15 @@ export const metadata: Metadata = {
     description: "建立 S.T.A 特殊選才資源網帳號。"
 };
 
-export default function RegisterPage() {
+export default async function RegisterPage({
+    searchParams
+}: {
+    searchParams: Promise<{ oauth?: string }>;
+}) {
+    const params = await searchParams;
     return (
         <AuthLayout titleId="register-title">
-            <RegisterForm />
+            <RegisterForm oauthRequested={params.oauth !== undefined} />
         </AuthLayout>
     );
 }

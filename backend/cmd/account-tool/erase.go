@@ -18,8 +18,10 @@ type eraseReport struct {
 	RowCounts   map[string]int64 `json:"row_counts"`
 	StorageKeys struct {
 		Portfolio          []string `json:"portfolio_files"`
+		PortfolioItems     []string `json:"portfolio_items"`
 		VerificationDocs   []string `json:"verification_documents"`
 		SupportAttachments []string `json:"support_attachments"`
+		ExperienceThumbs   []string `json:"experience_thumbnails"`
 	} `json:"storage_keys_to_delete_out_of_band"`
 }
 
@@ -39,6 +41,11 @@ func eraseAccount(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, reason 
 	if err != nil {
 		return nil, err
 	}
+	report.StorageKeys.PortfolioItems, err = collectKeys(ctx, tx,
+		`SELECT i.storage_key FROM portfolio_items i JOIN portfolios p ON p.id = i.portfolio_id WHERE p.account_id = $1`, id)
+	if err != nil {
+		return nil, err
+	}
 	report.StorageKeys.VerificationDocs, err = collectKeys(ctx, tx,
 		`SELECT d.storage_key FROM verification_documents d JOIN verification_requests r ON r.id = d.request_id WHERE r.account_id = $1`, id)
 	if err != nil {
@@ -46,6 +53,12 @@ func eraseAccount(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, reason 
 	}
 	report.StorageKeys.SupportAttachments, err = collectKeys(ctx, tx,
 		`SELECT a.storage_key FROM support_attachments a WHERE a.ticket_id IN (SELECT id FROM support_tickets WHERE account_id = $1)`, id)
+	if err != nil {
+		return nil, err
+	}
+
+	report.StorageKeys.ExperienceThumbs, err = collectKeys(ctx, tx,
+		`SELECT storage_key FROM experience_thumbnails WHERE account_id = $1`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -64,12 +77,18 @@ func eraseAccount(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, reason 
 		{"notifications.deleted", `DELETE FROM notifications WHERE account_id = $1`},
 		{"email_outbox.deleted", `DELETE FROM email_outbox WHERE account_id = $1`},
 		{"telegram_account_links.deleted", `DELETE FROM telegram_account_links WHERE account_id = $1`},
+		{"account_discord_links.deleted", `DELETE FROM account_discord_links WHERE account_id = $1`},
+		{"discord_dm_outbox.deleted", `DELETE FROM discord_dm_outbox WHERE account_id = $1`},
+		{"content_views.deleted", `DELETE FROM content_views WHERE viewer_account_id = $1`},
 		// verification_requests cascades to documents + email challenges.
 		{"verification_requests.deleted", `DELETE FROM verification_requests WHERE account_id = $1`},
 		{"student_verifications.deleted", `DELETE FROM student_verifications WHERE account_id = $1`},
 		// Exam candidate number: nullable pair, scrub in place, keep the row
 		// (results reconciliation and forum access depend on it).
-		{"applications.candidate_scrubbed", `UPDATE applications SET candidate_number_ciphertext = NULL, candidate_number_lookup_hash = NULL, candidate_number_last4 = NULL WHERE account_id = $1`},
+		// The candidate name requires a candidate number, so clear it too.
+		{"applications.candidate_scrubbed", `UPDATE applications SET candidate_number_ciphertext = NULL, candidate_number_lookup_hash = NULL, candidate_number_last4 = NULL, candidate_name_ciphertext = NULL WHERE account_id = $1`},
+		// Correction requests hold encrypted candidate numbers and names.
+		{"application_corrections.deleted", `DELETE FROM application_corrections WHERE account_id = $1`},
 		// Support: keep the ticket (staff history) but drop the requester email
 		// and de-identify the user's own messages.
 		{"support_tickets.email_scrubbed", `UPDATE support_tickets SET requester_email_ciphertext = NULL WHERE account_id = $1`},
@@ -78,9 +97,19 @@ func eraseAccount(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, reason 
 		{"forum_posts.redacted", `UPDATE forum_posts SET body = '[erased]', status = 'removed' WHERE account_id = $1`},
 		{"chat_messages.redacted", `UPDATE chat_messages SET body = '[erased]', status = 'deleted', deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP) WHERE author_account_id = $1`},
 		{"experiences.unpublished", `UPDATE experiences SET visibility = 'unpublished' WHERE author_account_id = $1`},
-		{"experience_revisions.redacted", `UPDATE experience_revisions SET body = '[erased]', title = '[erased]' WHERE experience_id IN (SELECT id FROM experiences WHERE author_account_id = $1)`},
+		{"experience_revisions.redacted", `UPDATE experience_revisions SET body = '[erased]', title = '[erased]', summary = '', thumbnail_source = 'none', thumbnail_key = NULL WHERE experience_id IN (SELECT id FROM experiences WHERE author_account_id = $1)`},
+		// Thumbnail files are removed out of band; the revisions above no
+		// longer reference them.
+		{"experience_thumbnails.deleted", `DELETE FROM experience_thumbnails WHERE account_id = $1`},
 		// Portfolio: hide files and scrub the user-supplied filename.
 		{"portfolio_files.redacted", `UPDATE portfolio_files SET status = 'unpublished', original_file_name = '[erased]' WHERE project_id IN (SELECT id FROM portfolio_projects WHERE account_id = $1)`},
+		// Portfolio v2: the files are removed out of band, so drop the rows
+		// (items, likes and bookmarks cascade) plus the account's own likes
+		// and bookmarks on other portfolios.
+		{"portfolios.deleted", `DELETE FROM portfolios WHERE account_id = $1`},
+		{"portfolio_likes.deleted", `DELETE FROM portfolio_likes WHERE account_id = $1`},
+		{"saved_portfolios.deleted", `DELETE FROM saved_portfolios WHERE account_id = $1`},
+		{"saved_experiences.deleted", `DELETE FROM saved_experiences WHERE account_id = $1`},
 	}
 	for _, s := range steps {
 		tag, err := tx.Exec(ctx, s.sql, id)

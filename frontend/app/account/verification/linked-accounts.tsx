@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2 } from "lucide-react";
+import { TriangleAlert, CheckCircle2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import Button from "../../components/button";
@@ -68,6 +68,9 @@ export default function LinkedAccounts() {
                     <ul className="flex flex-col divide-y divide-ink/10">
                         {oauthProviders.map((provider) => {
                             const linked = identities.find((item) => item.provider === provider.id);
+                            const needsRebind = Boolean(
+                                linked?.needs_rebind && provider.id === "discord"
+                            );
                             return (
                                 <li
                                     key={provider.id}
@@ -83,7 +86,7 @@ export default function LinkedAccounts() {
                                                 : "尚未連動"}
                                         </p>
                                     </div>
-                                    {linked ? (
+                                    {linked && !needsRebind ? (
                                         <span className="inline-flex items-center gap-1.5 font-sans text-sm font-medium text-ink">
                                             <CheckCircle2
                                                 aria-hidden
@@ -99,8 +102,21 @@ export default function LinkedAccounts() {
                                             disabled={pending !== null}
                                             onClick={() => handleLink(provider.id)}
                                         >
-                                            {pending === provider.id ? "前往中…" : "前往連動"}
+                                            {pending === provider.id
+                                                ? "前往中…"
+                                                : needsRebind
+                                                  ? "重新綁定"
+                                                  : "前往連動"}
                                         </Button>
+                                    )}
+                                    {needsRebind && (
+                                        <p className="flex w-full items-start gap-2 rounded-[var(--radius-small)] bg-accent-yellow-light/60 px-3 py-2 font-sans text-sm text-ink">
+                                            <TriangleAlert
+                                                aria-hidden
+                                                className="mt-0.5 size-4 shrink-0"
+                                            />
+                                            請重新綁定 Discord 以啟用私訊通知與身分組驗證
+                                        </p>
                                     )}
                                 </li>
                             );

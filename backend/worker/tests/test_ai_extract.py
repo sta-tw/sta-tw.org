@@ -13,6 +13,7 @@ from worker.sta_worker.ai_extract import (
     ai_extract_brochure,
     load_ai_settings,
 )
+from worker.sta_worker.brochure_local import BrochureIdentity
 from worker.sta_worker.contracts import BrochureExtractJob
 
 
@@ -27,6 +28,11 @@ def make_job() -> BrochureExtractJob:
         upload_id="00000000-0000-0000-0000-000000000099",
         infer_identity=True,
     )
+
+
+# School identity is resolved locally (page one + school master) before Workers
+# AI is called; academic_year=0 leaves the year for the model to report.
+LOCAL_IDENTITY = BrochureIdentity(academic_year=0, school_code="001", school_name="國立示範大學")
 
 
 SETTINGS = AISettings(
@@ -99,6 +105,7 @@ class AIExtractTest(unittest.TestCase):
             ["cover page text", "department pages"],
             settings=SETTINGS,
             caller=fake_run,
+            identity=LOCAL_IDENTITY,
         )
 
         self.assertEqual(identity.academic_year, 116)
@@ -112,9 +119,10 @@ class AIExtractTest(unittest.TestCase):
         self.assertEqual(data["consultation_phone"], "(07)591-1234 分機 5")
         self.assertEqual(data["consultation_email"], "csie@example.edu.tw")
         self.assertEqual(data["consultation_contact"], "陳小姐")
-        self.assertNotIn("exam_items", data)
+        # Fields the model did not report are normalised to empty / "-".
+        self.assertEqual(data["exam_items"], [])
+        self.assertEqual(data["special_talent_target"], "-")
         self.assertNotIn("registration_start_date", data)
-        self.assertNotIn("special_talent_target", data)
         # 招生簡章公告 (the brochure's own announcement date) now stays in the
         # timeline instead of being policy-excluded; 上網查詢報名狀態 (generic
         # application-status check) and 申請報名費退費截止 (fee refund deadline)
@@ -141,6 +149,7 @@ class AIExtractTest(unittest.TestCase):
             ["text"],
             settings=SETTINGS,
             caller=lambda messages: "sorry, I cannot help with that",
+            identity=LOCAL_IDENTITY,
         )
         self.assertIsNone(identity_none)
 
@@ -151,7 +160,7 @@ class AIExtractTest(unittest.TestCase):
             raise _PermanentAIError("HTTP 400: prompt too long")
 
         result = ai_extract_brochure(
-            make_job(), ["text"], settings=SETTINGS, caller=boom
+            make_job(), ["text"], settings=SETTINGS, caller=boom, identity=LOCAL_IDENTITY
         )
         self.assertIsNone(result)
 
@@ -175,7 +184,7 @@ class AIExtractTest(unittest.TestCase):
             return json.dumps({"programs": []})
 
         identity, candidates = ai_extract_brochure(
-            make_job(), pages, settings=SETTINGS, caller=fake_run
+            make_job(), pages, settings=SETTINGS, caller=fake_run, identity=LOCAL_IDENTITY
         )
         self.assertEqual(identity.academic_year, 115)
         names = sorted(c.data["admission_program_name"] for c in candidates)

@@ -1,7 +1,8 @@
 import type { BrochureFilterId } from "../data/brochure-filters";
 import type { Brochure, BrochureHistory, BrochureTimelineItem } from "./brochure-types";
-import type { ExternalLink, OpenGraphPreview } from "./open-graph";
+import type { ExternalLink } from "./link-previews";
 import type { AdmissionExamItem, AdmissionProgram, AdmissionTimelineEvent } from "./api/admissions";
+export { displayHistoricalStatistic, isAdmissionCountExpression } from "./admissions-year";
 
 const MISSING_VALUE = "-";
 
@@ -95,6 +96,9 @@ function registrationTimeline(program: AdmissionProgram): BrochureTimelineItem[]
                 title: event.name,
                 date: formatTimelineEventDate(event),
                 notes: hasValue(event.notes) ? event.notes : undefined,
+                highlightDate:
+                    (hasValue(event.notes) && event.notes.includes("順延")) ||
+                    (program.program_identifier === "116-002-002" && event.name === "面試時間"),
                 isoStart: calendarStart,
                 isoEnd: calendarEnd
             };
@@ -109,13 +113,26 @@ function registrationTimeline(program: AdmissionProgram): BrochureTimelineItem[]
     ];
 }
 
+/** The first schedule milestone that hasn't ended yet (by Taiwan date), or
+ * null when every dated milestone is past or the schedule has no dates. */
+export function nextTimelineMilestone(program: AdmissionProgram, now = new Date()) {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(now);
+    const upcoming = registrationTimeline(program).find(
+        (item) => item.isoEnd !== undefined && item.isoEnd >= today
+    );
+    return upcoming ? { title: upcoming.title, date: upcoming.date } : null;
+}
+
 // school_code+program_code stays stable across yearly 大表 re-imports, so this is
 // every published academic_year row before the configured display year.
 export function programHistoryFromYears(years: AdmissionProgram[]): BrochureHistory[] {
     return years.map((year) => ({
         year: `${year.academic_year}`,
-        quota: year.admission_quota > 0 ? `${year.admission_quota}` : "-",
+        quota:
+            year.admission_quota_display?.trim() ||
+            (year.admission_quota > 0 ? `${year.admission_quota}` : "-"),
         applicants: hasValue(year.applicant_count) ? year.applicant_count : "-",
+        secondStage: hasValue(year.interview_count) ? year.interview_count : "-",
         admitted: hasValue(year.admitted_count) ? year.admitted_count : "-",
         waitlisted: hasValue(year.waitlisted_count) ? year.waitlisted_count : "-",
         promoted: hasValue(year.promoted_count) ? year.promoted_count : "-",
@@ -189,6 +206,7 @@ export function admissionProgramToBrochure(program: AdmissionProgram): Brochure 
         departmentOfficialUrl: hasValue(program.department_official_url)
             ? program.department_official_url
             : undefined,
+        colleGoUrl: hasValue(program.collego_url) ? program.collego_url : undefined,
         registrationTimeline: scheduleItems,
         // Cross-year data isn't available from a single program record —
         // callers that need it fetch getAdmissionProgramHistory() separately
@@ -197,19 +215,32 @@ export function admissionProgramToBrochure(program: AdmissionProgram): Brochure 
     };
 }
 
-export function admissionProgramPreviews(program: AdmissionProgram): OpenGraphPreview[] {
+export function admissionProgramPreviewLinks(program: AdmissionProgram): ExternalLink[] {
     const brochure = admissionProgramToBrochure(program);
-    return brochure.externalLinks.map((link) => {
-        let siteName = "官方招生網站";
+    const links = [
+        brochure.schoolOfficialUrl
+            ? { url: brochure.schoolOfficialUrl, fallbackTitle: "學校官網" }
+            : null,
+        brochure.departmentOfficialUrl
+            ? { url: brochure.departmentOfficialUrl, fallbackTitle: "系網" }
+            : null,
+        brochure.colleGoUrl ? { url: brochure.colleGoUrl, fallbackTitle: "ColleGo!" } : null,
+        ...brochure.externalLinks
+    ].filter((link): link is ExternalLink => link !== null);
+    const seenUrls = new Set<string>();
+
+    return links.flatMap((link) => {
         try {
-            siteName = new URL(link.url).hostname;
+            const url = new URL(link.url);
+            if (url.protocol !== "https:" && url.protocol !== "http:") return [];
+
+            const normalizedUrl = url.href;
+            if (seenUrls.has(normalizedUrl)) return [];
+            seenUrls.add(normalizedUrl);
+
+            return [{ ...link, url: normalizedUrl }];
         } catch {
-            // keep the fallback title rather than breaking the page
+            return [];
         }
-        return {
-            url: link.url,
-            title: link.fallbackTitle ?? siteName,
-            siteName
-        };
     });
 }

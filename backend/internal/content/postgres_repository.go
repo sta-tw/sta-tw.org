@@ -461,11 +461,15 @@ func (r *PostgresRepository) CreateExperience(ctx context.Context, accountID uui
 	if err != nil {
 		return Experience{}, err
 	}
+	thumbnail, thumbnailKey, err := resolveThumbnail(ctx, tx, accountID, input.Thumbnail)
+	if err != nil {
+		return Experience{}, err
+	}
 	err = tx.QueryRow(ctx, `
-		INSERT INTO experience_revisions (experience_id, version_number, title, body, author_type, admission_outcome, review_status)
-		VALUES ($1, 1, $2, $3, $4, $5, 'draft')
+		INSERT INTO experience_revisions (experience_id, version_number, title, body, author_type, admission_outcome, review_status, summary, thumbnail_source, thumbnail_key)
+		VALUES ($1, 1, $2, $3, $4, $5, 'draft', $6, $7, $8)
 		RETURNING id::text
-	`, experience.ID, input.Title, input.Body, emptyDash(input.AuthorType), emptyDash(input.AdmissionOutcome)).Scan(&revisionIDText)
+	`, experience.ID, input.Title, input.Body, emptyDash(input.AuthorType), emptyDash(input.AdmissionOutcome), input.Summary, thumbnail.Source, thumbnailKey).Scan(&revisionIDText)
 	if err != nil {
 		return Experience{}, err
 	}
@@ -476,6 +480,11 @@ func (r *PostgresRepository) CreateExperience(ctx context.Context, accountID uui
 	experience.RevisionNumber = 1
 	experience.Title, experience.Body = input.Title, input.Body
 	experience.AuthorType, experience.AdmissionOutcome = emptyDash(input.AuthorType), emptyDash(input.AdmissionOutcome)
+	experience.Tags = append([]string{}, input.Tags...)
+	experience.Summary, experience.Thumbnail = input.Summary, thumbnail
+	if err := insertExperienceTags(ctx, tx, experience.CurrentRevisionID, input.Tags); err != nil {
+		return Experience{}, err
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO experience_revision_events (revision_id, actor_account_id, action, to_status) VALUES ($1, $2, 'created', 'draft')`, experience.CurrentRevisionID, accountID); err != nil {
 		return Experience{}, err
 	}
@@ -499,12 +508,16 @@ func (r *PostgresRepository) CreateRevision(ctx context.Context, accountID, expe
 	if err != nil {
 		return Experience{}, err
 	}
+	thumbnail, thumbnailKey, err := resolveThumbnail(ctx, tx, accountID, input.Thumbnail)
+	if err != nil {
+		return Experience{}, err
+	}
 	var revisionIDText string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO experience_revisions (experience_id, version_number, title, body, author_type, admission_outcome, review_status)
-		VALUES ($1, (SELECT COALESCE(MAX(version_number), 0) + 1 FROM experience_revisions WHERE experience_id = $1), $2, $3, $4, $5, 'draft')
+		INSERT INTO experience_revisions (experience_id, version_number, title, body, author_type, admission_outcome, review_status, summary, thumbnail_source, thumbnail_key)
+		VALUES ($1, (SELECT COALESCE(MAX(version_number), 0) + 1 FROM experience_revisions WHERE experience_id = $1), $2, $3, $4, $5, 'draft', $6, $7, $8)
 		RETURNING id::text
-	`, experienceID, input.Title, input.Body, emptyDash(input.AuthorType), emptyDash(input.AdmissionOutcome)).Scan(&revisionIDText)
+	`, experienceID, input.Title, input.Body, emptyDash(input.AuthorType), emptyDash(input.AdmissionOutcome), input.Summary, thumbnail.Source, thumbnailKey).Scan(&revisionIDText)
 	if err != nil {
 		return Experience{}, mapContentError(err)
 	}
@@ -513,6 +526,9 @@ func (r *PostgresRepository) CreateRevision(ctx context.Context, accountID, expe
 		return Experience{}, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO experience_revision_events (revision_id, actor_account_id, action, to_status) VALUES ($1, $2, 'created', 'draft')`, revisionID, accountID); err != nil {
+		return Experience{}, err
+	}
+	if err := insertExperienceTags(ctx, tx, revisionID, input.Tags); err != nil {
 		return Experience{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -621,12 +637,158 @@ func (r *PostgresRepository) ListPublishedExperiences(ctx context.Context, limit
 	if err := r.attachExperienceReactions(ctx, items, nil); err != nil {
 		return nil, "", err
 	}
+	if err := r.attachExperienceTags(ctx, items); err != nil {
+		return nil, "", err
+	}
 	var next string
 	if n := len(items); n > 0 {
 		last := items[n-1]
 		next = pagination.Next(n, limit, last.UpdatedAt, last.ID)
 	}
 	return items, next, nil
+}
+
+// AdminListExperienceRevisions returns article revisions for moderation. A
+// status of "" includes every revision; otherwise the caller must pass one
+// of the database's review_status values.
+func (r *PostgresRepository) AdminListExperienceRevisions(ctx context.Context, status string, limit int, after pagination.Cursor) ([]AdminExperienceRevision, string, error) {
+	limit = pagination.ClampLimit(limit, 20, 20)
+	var afterTime *time.Time
+	var afterID *uuid.UUID
+	if !after.Zero() {
+		t := after.Time
+		id := after.UUID()
+		afterTime, afterID = &t, &id
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT r.id::text, e.id::text, e.author_account_id, a.username, e.visibility,
+		       r.review_status, COALESCE(r.rejection_reason, ''), r.title, left(r.body, 600),
+		       r.author_type, r.admission_outcome, r.version_number, r.created_at, r.updated_at,
+		       r.summary, r.thumbnail_source, `+thumbnailIDColumn+`
+		FROM experience_revisions r
+		JOIN experiences e ON e.id = r.experience_id
+		JOIN accounts a ON a.id = e.author_account_id
+		WHERE ($1 = '' OR r.review_status = $1)
+		  AND ($2::timestamptz IS NULL OR (r.created_at, r.id) < ($2::timestamptz, $3::uuid))
+		ORDER BY r.created_at DESC, r.id DESC
+		LIMIT $4
+	`, status, afterTime, afterID, limit)
+	if err != nil {
+		return nil, "", fmt.Errorf("admin list experience revisions: %w", err)
+	}
+	defer rows.Close()
+
+	result := make([]AdminExperienceRevision, 0)
+	for rows.Next() {
+		var item AdminExperienceRevision
+		var revisionIDText, experienceIDText, thumbnailSource string
+		var thumbnailID *uuid.UUID
+		if err := rows.Scan(&revisionIDText, &experienceIDText, &item.AccountID, &item.AuthorUsername,
+			&item.Visibility, &item.ReviewStatus, &item.RejectionReason, &item.Title, &item.BodyPreview,
+			&item.AuthorType, &item.AdmissionOutcome, &item.RevisionNumber, &item.CreatedAt, &item.UpdatedAt,
+			&item.Summary, &thumbnailSource, &thumbnailID); err != nil {
+			return nil, "", fmt.Errorf("scan admin experience revision: %w", err)
+		}
+		item.Thumbnail = ThumbnailFromColumns(thumbnailSource, thumbnailID)
+		item.ID, err = uuid.Parse(revisionIDText)
+		if err != nil {
+			return nil, "", err
+		}
+		item.ExperienceID, err = uuid.Parse(experienceIDText)
+		if err != nil {
+			return nil, "", err
+		}
+		result = append(result, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	if err := r.attachRevisionTags(ctx, result); err != nil {
+		return nil, "", err
+	}
+	var next string
+	if n := len(result); n > 0 {
+		last := result[n-1]
+		next = pagination.Next(n, limit, last.CreatedAt, last.ID)
+	}
+	return result, next, nil
+}
+
+// AdminGetExperienceRevision returns the full body for the admin's deliberate
+// review step. The list endpoint only returns a short preview.
+func (r *PostgresRepository) AdminGetExperienceRevision(ctx context.Context, revisionID uuid.UUID) (AdminExperienceRevision, error) {
+	var item AdminExperienceRevision
+	var revisionIDText, experienceIDText, thumbnailSource string
+	var thumbnailID *uuid.UUID
+	err := r.pool.QueryRow(ctx, `
+		SELECT r.id::text, e.id::text, e.author_account_id, a.username, e.visibility,
+		       r.review_status, COALESCE(r.rejection_reason, ''), r.title, r.body,
+		       r.author_type, r.admission_outcome, r.version_number, r.created_at, r.updated_at,
+		       r.summary, r.thumbnail_source, `+thumbnailIDColumn+`
+		FROM experience_revisions r
+		JOIN experiences e ON e.id = r.experience_id
+		JOIN accounts a ON a.id = e.author_account_id
+		WHERE r.id = $1
+	`, revisionID).Scan(&revisionIDText, &experienceIDText, &item.AccountID, &item.AuthorUsername,
+		&item.Visibility, &item.ReviewStatus, &item.RejectionReason, &item.Title, &item.Body,
+		&item.AuthorType, &item.AdmissionOutcome, &item.RevisionNumber, &item.CreatedAt, &item.UpdatedAt,
+		&item.Summary, &thumbnailSource, &thumbnailID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AdminExperienceRevision{}, ErrNotFound
+	}
+	item.Thumbnail = ThumbnailFromColumns(thumbnailSource, thumbnailID)
+	if err != nil {
+		return AdminExperienceRevision{}, fmt.Errorf("admin get experience revision: %w", err)
+	}
+	item.ID, err = uuid.Parse(revisionIDText)
+	if err != nil {
+		return AdminExperienceRevision{}, err
+	}
+	item.ExperienceID, err = uuid.Parse(experienceIDText)
+	if err != nil {
+		return AdminExperienceRevision{}, err
+	}
+	items := []AdminExperienceRevision{item}
+	if err := r.attachRevisionTags(ctx, items); err != nil {
+		return AdminExperienceRevision{}, err
+	}
+	return items[0], nil
+}
+
+// attachRevisionTags fills each moderated revision's own tags, which can
+// differ from the tags of the currently published revision.
+func (r *PostgresRepository) attachRevisionTags(ctx context.Context, items []AdminExperienceRevision) error {
+	revisionIDs := make([]uuid.UUID, 0, len(items))
+	for i := range items {
+		revisionIDs = append(revisionIDs, items[i].ID)
+		items[i].Tags = []string{}
+	}
+	if len(revisionIDs) == 0 {
+		return nil
+	}
+	rows, err := r.pool.Query(ctx, `SELECT revision_id, tag FROM experience_revision_tags WHERE revision_id = ANY($1::uuid[]) ORDER BY tag`, revisionIDs)
+	if err != nil {
+		return fmt.Errorf("admin experience revision tags: %w", err)
+	}
+	defer rows.Close()
+	byRevision := make(map[uuid.UUID][]string, len(items))
+	for rows.Next() {
+		var revisionID uuid.UUID
+		var tag string
+		if err := rows.Scan(&revisionID, &tag); err != nil {
+			return err
+		}
+		byRevision[revisionID] = append(byRevision[revisionID], tag)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range items {
+		if tags := byRevision[items[i].ID]; tags != nil {
+			items[i].Tags = tags
+		}
+	}
+	return nil
 }
 
 func (r *PostgresRepository) GetExperience(ctx context.Context, accountID *uuid.UUID, experienceID uuid.UUID) (Experience, error) {
@@ -636,7 +798,8 @@ func (r *PostgresRepository) GetExperience(ctx context.Context, accountID *uuid.
 	}
 	rows, err := r.pool.Query(ctx, `
 		SELECT e.id::text, e.visibility, r.id, r.title, r.body, r.author_type, r.admission_outcome,
-		       r.version_number, e.created_at, e.updated_at
+		       r.version_number, e.created_at, e.updated_at,
+		       r.summary, r.thumbnail_source, `+thumbnailIDColumn+`
 		FROM experiences e
 		JOIN LATERAL (
 			SELECT r.*
@@ -663,15 +826,63 @@ func (r *PostgresRepository) GetExperience(ctx context.Context, accountID *uuid.
 	if err := r.attachExperienceReactions(ctx, items, accountID); err != nil {
 		return Experience{}, err
 	}
+	if err := r.attachExperienceTags(ctx, items); err != nil {
+		return Experience{}, err
+	}
 	return items[0], nil
+}
+
+func insertExperienceTags(ctx context.Context, tx pgx.Tx, revisionID uuid.UUID, tags []string) error {
+	for _, tag := range tags {
+		if _, err := tx.Exec(ctx, `INSERT INTO experience_revision_tags (revision_id, tag) VALUES ($1, $2)`, revisionID, tag); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *PostgresRepository) attachExperienceTags(ctx context.Context, items []Experience) error {
+	if len(items) == 0 {
+		return nil
+	}
+	revisionIDs := make([]uuid.UUID, 0, len(items))
+	for i := range items {
+		revisionIDs = append(revisionIDs, items[i].CurrentRevisionID)
+		items[i].Tags = []string{}
+	}
+	rows, err := r.pool.Query(ctx, `SELECT revision_id, tag FROM experience_revision_tags WHERE revision_id = ANY($1::uuid[]) ORDER BY tag`, revisionIDs)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	byRevision := make(map[uuid.UUID][]string, len(items))
+	for rows.Next() {
+		var revisionID uuid.UUID
+		var tag string
+		if err := rows.Scan(&revisionID, &tag); err != nil {
+			return err
+		}
+		byRevision[revisionID] = append(byRevision[revisionID], tag)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range items {
+		if tags := byRevision[items[i].CurrentRevisionID]; tags != nil {
+			items[i].Tags = tags
+		}
+	}
+	return nil
 }
 
 func (r *PostgresRepository) getLatestExperience(ctx context.Context, experienceID uuid.UUID) (Experience, error) {
 	var item Experience
-	var idText string
+	var idText, thumbnailSource string
+	var thumbnailID *uuid.UUID
 	err := r.pool.QueryRow(ctx, `
 		SELECT e.id::text, e.visibility, r.id, r.title, r.body, r.author_type, r.admission_outcome,
-		       r.version_number, e.created_at, e.updated_at
+		       r.version_number, e.created_at, e.updated_at,
+		       r.summary, r.thumbnail_source, `+thumbnailIDColumn+`
 		FROM experiences e
 		JOIN LATERAL (
 			SELECT r.*
@@ -682,13 +893,15 @@ func (r *PostgresRepository) getLatestExperience(ctx context.Context, experience
 		) r ON TRUE
 		WHERE e.id = $1
 	`, experienceID).Scan(&idText, &item.Visibility, &item.CurrentRevisionID, &item.Title, &item.Body,
-		&item.AuthorType, &item.AdmissionOutcome, &item.RevisionNumber, &item.CreatedAt, &item.UpdatedAt)
+		&item.AuthorType, &item.AdmissionOutcome, &item.RevisionNumber, &item.CreatedAt, &item.UpdatedAt,
+		&item.Summary, &thumbnailSource, &thumbnailID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Experience{}, ErrNotFound
 	}
 	if err != nil {
 		return Experience{}, err
 	}
+	item.Thumbnail = ThumbnailFromColumns(thumbnailSource, thumbnailID)
 	item.ID, err = uuid.Parse(idText)
 	if err != nil {
 		return Experience{}, err
@@ -753,10 +966,14 @@ func (r *PostgresRepository) ReviewExperience(ctx context.Context, adminID, revi
 	return r.getLatestExperience(ctx, experienceID)
 }
 
+// thumbnailIDColumn selects the attached upload's id for revision alias r.
+const thumbnailIDColumn = `(SELECT et.id FROM experience_thumbnails et WHERE et.storage_key = r.thumbnail_key)`
+
 const experienceSelect = `
 	SELECT e.id::text, e.visibility, e.current_public_revision_id,
 	       r.title, r.body, r.author_type, r.admission_outcome, r.version_number,
-	       e.created_at, e.updated_at
+	       e.created_at, e.updated_at,
+	       r.summary, r.thumbnail_source, ` + thumbnailIDColumn + `
 	FROM experiences e
 	JOIN experience_revisions r ON r.id = e.current_public_revision_id`
 
@@ -764,10 +981,12 @@ func scanExperiences(rows pgx.Rows) ([]Experience, error) {
 	result := make([]Experience, 0)
 	for rows.Next() {
 		var item Experience
-		var idText string
-		if err := rows.Scan(&idText, &item.Visibility, &item.CurrentRevisionID, &item.Title, &item.Body, &item.AuthorType, &item.AdmissionOutcome, &item.RevisionNumber, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		var idText, thumbnailSource string
+		var thumbnailID *uuid.UUID
+		if err := rows.Scan(&idText, &item.Visibility, &item.CurrentRevisionID, &item.Title, &item.Body, &item.AuthorType, &item.AdmissionOutcome, &item.RevisionNumber, &item.CreatedAt, &item.UpdatedAt, &item.Summary, &thumbnailSource, &thumbnailID); err != nil {
 			return nil, err
 		}
+		item.Thumbnail = ThumbnailFromColumns(thumbnailSource, thumbnailID)
 		var err error
 		item.ID, err = uuid.Parse(idText)
 		if err != nil {
@@ -776,6 +995,83 @@ func scanExperiences(rows pgx.Rows) ([]Experience, error) {
 		result = append(result, item)
 	}
 	return result, rows.Err()
+}
+
+// resolveThumbnail maps the requested thumbnail choice to the stored source
+// and storage key. An upload must belong to the author; anything else is
+// ErrInvalidThumbnail.
+func resolveThumbnail(ctx context.Context, tx pgx.Tx, accountID uuid.UUID, requested *ExperienceThumbnail) (ExperienceThumbnail, *string, error) {
+	if requested == nil {
+		return ExperienceThumbnail{Source: ThumbnailSourceBody}, nil, nil
+	}
+	switch requested.Source {
+	case ThumbnailSourceBody, ThumbnailSourceNone:
+		return ExperienceThumbnail{Source: requested.Source}, nil, nil
+	case ThumbnailSourceUpload:
+	default:
+		return ExperienceThumbnail{}, nil, ErrInvalidThumbnail
+	}
+	thumbnailID, err := ThumbnailIDFromURL(requested.URL)
+	if err != nil {
+		return ExperienceThumbnail{}, nil, err
+	}
+	var storageKey string
+	err = tx.QueryRow(ctx, `SELECT storage_key FROM experience_thumbnails WHERE id = $1 AND account_id = $2`, thumbnailID, accountID).Scan(&storageKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ExperienceThumbnail{}, nil, ErrInvalidThumbnail
+	}
+	if err != nil {
+		return ExperienceThumbnail{}, nil, err
+	}
+	return ExperienceThumbnail{Source: ThumbnailSourceUpload, URL: ThumbnailURL(thumbnailID)}, &storageKey, nil
+}
+
+// CreateExperienceThumbnail records an uploaded thumbnail before any revision
+// uses it.
+func (r *PostgresRepository) CreateExperienceThumbnail(ctx context.Context, accountID uuid.UUID, storageKey, mimeType string, size int64, sha256Hex string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := r.pool.QueryRow(ctx, `
+		INSERT INTO experience_thumbnails (account_id, storage_key, mime_type, file_size_bytes, sha256_hex)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING id
+	`, accountID, storageKey, mimeType, size, sha256Hex).Scan(&id)
+	if err != nil {
+		return uuid.Nil, mapContentError(err)
+	}
+	return id, nil
+}
+
+// ExperienceThumbnailKey returns the storage key when the thumbnail is
+// attached to a currently published, approved revision, or the viewer owns
+// it or is an administrator. Every other case is ErrNotFound so the endpoint
+// does not reveal unpublished uploads.
+func (r *PostgresRepository) ExperienceThumbnailKey(ctx context.Context, viewer *uuid.UUID, thumbnailID uuid.UUID) (string, error) {
+	var storageKey string
+	err := r.pool.QueryRow(ctx, `
+		SELECT t.storage_key
+		FROM experience_thumbnails t
+		WHERE t.id = $1
+		  AND (
+			EXISTS (
+				SELECT 1
+				FROM experience_revisions r
+				JOIN experiences e ON e.current_public_revision_id = r.id
+				WHERE r.thumbnail_key = t.storage_key AND r.thumbnail_source = 'upload'
+				  AND e.visibility = 'published' AND r.review_status = 'approved'
+			)
+			OR ($2::uuid IS NOT NULL AND (
+				t.account_id = $2
+				OR EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = $2 AND ar.role = 'admin')
+			))
+		  )
+	`, thumbnailID, viewer).Scan(&storageKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return storageKey, nil
 }
 
 func (r *PostgresRepository) IsAdmin(ctx context.Context, accountID uuid.UUID) (bool, error) {

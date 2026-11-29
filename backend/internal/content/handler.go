@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"sta-backend/internal/auth"
 	"sta-backend/internal/pagination"
 	"sta-backend/internal/security"
+	"sta-backend/internal/storage"
 )
 
 type Handler struct {
@@ -23,7 +25,13 @@ type Handler struct {
 	experienceLimiter  *security.FixedWindowLimiter
 	revisionLimiter    *security.FixedWindowLimiter
 	reactionLimiter    *security.FixedWindowLimiter
+	thumbnailLimiter   *security.FixedWindowLimiter
+	viewLimiter        *security.FixedWindowLimiter
 	distributedLimiter security.DistributedLimiter
+	blobStore          storage.BlobStore
+	scanner            storage.Scanner
+	notifier           Notifier
+	views              ViewRecorder
 }
 
 func NewHandler(authService *auth.Service, repository Repository) (*Handler, error) {
@@ -41,7 +49,17 @@ func NewHandler(authService *auth.Service, repository Repository) (*Handler, err
 		experienceLimiter: security.NewFixedWindowLimiter(10, time.Minute, 10000),
 		revisionLimiter:   security.NewFixedWindowLimiter(10, time.Minute, 10000),
 		reactionLimiter:   security.NewFixedWindowLimiter(60, time.Minute, 10000),
+		thumbnailLimiter:  security.NewFixedWindowLimiter(10, time.Minute, 10000),
+		viewLimiter:       security.NewFixedWindowLimiter(viewsPerMinute, time.Minute, 10000),
 	}, nil
+}
+
+// ConfigureThumbnailStorage wires the object store (and optional malware
+// scanner) used for article thumbnails. Without a store the upload route
+// answers 503 and uploaded thumbnails cannot be served.
+func (h *Handler) ConfigureThumbnailStorage(blobStore storage.BlobStore, scanner storage.Scanner) {
+	h.blobStore = blobStore
+	h.scanner = scanner
 }
 
 // ConfigureDistributedLimiter wires a cross-replica rate-limit backend on top
@@ -62,9 +80,14 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/experiences", h.listExperiences)
 	mux.HandleFunc("GET /api/v1/experiences/{experienceID}", h.getExperience)
 	mux.HandleFunc("POST /api/v1/experiences", h.createExperience)
+	mux.HandleFunc("POST /api/v1/experiences/thumbnails", h.uploadThumbnail)
+	mux.HandleFunc("GET /api/v1/experience-thumbnails/{thumbnailID}", h.getThumbnail)
 	mux.HandleFunc("POST /api/v1/experiences/{experienceID}/revisions", h.createRevision)
+	mux.HandleFunc("POST /api/v1/experiences/{experienceID}/views", h.recordExperienceView)
 	mux.HandleFunc("POST /api/v1/experience-revisions/{revisionID}/submit", h.submitRevision)
 	mux.HandleFunc("POST /api/v1/experiences/{experienceID}/unpublish", h.unpublishExperience)
+	mux.HandleFunc("GET /api/v1/admin/experience-revisions", h.adminListExperienceRevisions)
+	mux.HandleFunc("GET /api/v1/admin/experience-revisions/{revisionID}", h.adminGetExperienceRevision)
 	mux.HandleFunc("POST /api/v1/admin/experience-revisions/{revisionID}/review", h.reviewExperience)
 	mux.HandleFunc("PUT /api/v1/forum/posts/{postID}/reactions/{emoji}", h.addPostReaction)
 	mux.HandleFunc("DELETE /api/v1/forum/posts/{postID}/reactions/{emoji}", h.removePostReaction)
@@ -186,6 +209,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request) {
 		h.writeRepositoryError(w, err)
 		return
 	}
+	h.notifyForumPost(r, session.Session.Account, thread.ID, post.ID, thread.Title+"\n"+post.Body, post.Body, false)
 	writeContentJSON(w, http.StatusCreated, map[string]any{"thread": thread, "first_post": post})
 }
 
@@ -215,6 +239,7 @@ func (h *Handler) createPost(w http.ResponseWriter, r *http.Request) {
 		h.writeRepositoryError(w, err)
 		return
 	}
+	h.notifyForumPost(r, session.Session.Account, threadID, post.ID, post.Body, post.Body, true)
 	writeContentJSON(w, http.StatusCreated, map[string]any{"data": post})
 }
 
@@ -263,8 +288,11 @@ func (h *Handler) createExperience(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input CreateExperienceInput
-	if err := decodeContentJSON(r, &input); err != nil || ValidateText(input.Title, input.Body) != nil {
+	if err := decodeContentJSON(r, &input); err != nil || ValidateText(input.Title, input.Body) != nil || normalizeExperienceTags(&input.Tags) != nil {
 		writeContentError(w, http.StatusBadRequest, "invalid_experience", "experience data is invalid")
+		return
+	}
+	if !writeExtrasError(w, normalizeExperienceExtras(&input.Summary, &input.Thumbnail), "invalid_experience", "experience data is invalid") {
 		return
 	}
 	experience, err := h.repository.CreateExperience(r.Context(), session.Session.Account.ID, input)
@@ -289,8 +317,11 @@ func (h *Handler) createRevision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input CreateRevisionInput
-	if err := decodeContentJSON(r, &input); err != nil || ValidateText(input.Title, input.Body) != nil {
+	if err := decodeContentJSON(r, &input); err != nil || ValidateText(input.Title, input.Body) != nil || normalizeExperienceTags(&input.Tags) != nil {
 		writeContentError(w, http.StatusBadRequest, "invalid_revision", "revision data is invalid")
+		return
+	}
+	if !writeExtrasError(w, normalizeExperienceExtras(&input.Summary, &input.Thumbnail), "invalid_revision", "revision data is invalid") {
 		return
 	}
 	experience, err := h.repository.CreateRevision(r.Context(), session.Session.Account.ID, experienceID, input)
@@ -299,6 +330,117 @@ func (h *Handler) createRevision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeContentJSON(w, http.StatusCreated, map[string]any{"data": experience})
+}
+
+// writeExtrasError reports a summary/thumbnail validation failure; it returns
+// true when err is nil and the request may continue.
+func writeExtrasError(w http.ResponseWriter, err error, code, message string) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, ErrInvalidThumbnail):
+		writeContentError(w, http.StatusBadRequest, "invalid_thumbnail", "thumbnail is invalid")
+	default:
+		writeContentError(w, http.StatusBadRequest, code, message)
+	}
+	return false
+}
+
+var thumbnailContentTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/webp": true}
+
+func (h *Handler) uploadThumbnail(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireMutation(w, r)
+	if !ok {
+		return
+	}
+	if h.blobStore == nil {
+		writeContentError(w, http.StatusServiceUnavailable, "storage_unavailable", "file storage is unavailable")
+		return
+	}
+	accountID := session.Session.Account.ID
+	if !h.checkRateLimit(w, r, h.thumbnailLimiter, "content-thumbnail", accountID.String(), 10, time.Minute) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, MaxThumbnailBytes+1<<20)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		writeContentError(w, http.StatusBadRequest, "invalid_multipart", "multipart request is invalid")
+		return
+	}
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeContentError(w, http.StatusBadRequest, "file_required", "file is required")
+		return
+	}
+	defer file.Close()
+	staged, err := storage.StageUploadWithLimit(header.Filename, header.Header.Get("Content-Type"), file, MaxThumbnailBytes)
+	if err != nil {
+		writeContentError(w, http.StatusBadRequest, "invalid_file", "file must be a PNG, JPEG or WebP image up to 5 MiB")
+		return
+	}
+	defer staged.Close()
+	if !thumbnailContentTypes[staged.ContentType] {
+		writeContentError(w, http.StatusBadRequest, "invalid_file", "file must be a PNG, JPEG or WebP image up to 5 MiB")
+		return
+	}
+	if err := storage.ScanStagedUpload(r.Context(), h.scanner, staged); err != nil {
+		if errors.Is(err, storage.ErrMalwareDetected) {
+			writeContentError(w, http.StatusUnprocessableEntity, "malware_detected", "uploaded file was rejected")
+		} else {
+			writeContentError(w, http.StatusServiceUnavailable, "scan_unavailable", "file scanning is temporarily unavailable")
+		}
+		return
+	}
+	storageKey := "experience-thumbnails/" + accountID.String() + "/" + uuid.NewString()
+	stagedFile, err := os.Open(staged.Path)
+	if err != nil {
+		writeContentError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	err = h.blobStore.Put(r.Context(), storageKey, stagedFile, staged.Size, staged.ContentType)
+	_ = stagedFile.Close()
+	if err != nil {
+		_ = h.blobStore.Remove(r.Context(), storageKey)
+		writeContentError(w, http.StatusBadGateway, "storage_unavailable", "file storage is unavailable")
+		return
+	}
+	thumbnailID, err := h.repository.CreateExperienceThumbnail(r.Context(), accountID, storageKey, staged.ContentType, staged.Size, staged.SHA256Hex)
+	if err != nil {
+		_ = h.blobStore.Remove(r.Context(), storageKey)
+		h.writeRepositoryError(w, err)
+		return
+	}
+	writeContentJSON(w, http.StatusCreated, map[string]any{"data": map[string]string{"url": ThumbnailURL(thumbnailID)}})
+}
+
+// getThumbnail redirects to a short-lived signed URL for an uploaded
+// thumbnail the caller may see; see ExperienceThumbnailKey for the rule.
+func (h *Handler) getThumbnail(w http.ResponseWriter, r *http.Request) {
+	thumbnailID, err := uuid.Parse(r.PathValue("thumbnailID"))
+	if err != nil {
+		writeContentError(w, http.StatusNotFound, "not_found", "thumbnail not found")
+		return
+	}
+	if h.blobStore == nil {
+		writeContentError(w, http.StatusServiceUnavailable, "storage_unavailable", "file storage is unavailable")
+		return
+	}
+	storageKey, err := h.repository.ExperienceThumbnailKey(r.Context(), h.optionalAccountID(r), thumbnailID)
+	if errors.Is(err, ErrNotFound) {
+		writeContentError(w, http.StatusNotFound, "not_found", "thumbnail not found")
+		return
+	}
+	if err != nil {
+		writeContentError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	signed, err := h.blobStore.PresignGet(r.Context(), storageKey, 5*time.Minute)
+	if err != nil {
+		writeContentError(w, http.StatusBadGateway, "storage_unavailable", "file storage is unavailable")
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=240")
+	http.Redirect(w, r, signed.String(), http.StatusFound)
 }
 
 func (h *Handler) submitRevision(w http.ResponseWriter, r *http.Request) {
@@ -360,6 +502,46 @@ func (h *Handler) reviewExperience(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeContentJSON(w, http.StatusOK, map[string]any{"data": experience})
+}
+
+func (h *Handler) adminListExperienceRevisions(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	limit, cursor, ok := contentPageQuery(w, r)
+	if !ok {
+		return
+	}
+	status := r.URL.Query().Get("review_status")
+	switch status {
+	case "", "draft", "pending_review", "approved", "rejected":
+	default:
+		writeContentError(w, http.StatusBadRequest, "invalid_query", "review_status is invalid")
+		return
+	}
+	revisions, nextCursor, err := h.repository.AdminListExperienceRevisions(r.Context(), status, limit, cursor)
+	if err != nil {
+		writeContentError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	writeContentJSON(w, http.StatusOK, map[string]any{"data": revisions, "next_cursor": nextCursor})
+}
+
+func (h *Handler) adminGetExperienceRevision(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	revisionID, err := uuid.Parse(r.PathValue("revisionID"))
+	if err != nil {
+		writeContentError(w, http.StatusBadRequest, "invalid_revision_id", "revision id is invalid")
+		return
+	}
+	revision, err := h.repository.AdminGetExperienceRevision(r.Context(), revisionID)
+	if err != nil {
+		h.writeRepositoryError(w, err)
+		return
+	}
+	writeContentJSON(w, http.StatusOK, map[string]any{"data": revision})
 }
 
 func (h *Handler) adminListThreads(w http.ResponseWriter, r *http.Request) {
@@ -615,8 +797,9 @@ func (h *Handler) reactionOp(w http.ResponseWriter, r *http.Request, targetType,
 		writeContentError(w, http.StatusBadRequest, "invalid_reaction", "reaction is invalid")
 		return
 	}
+	inserted := false
 	if add {
-		err = h.repository.SetReaction(r.Context(), targetType, targetID, session.Session.Account.ID, emoji)
+		inserted, err = h.repository.SetReaction(r.Context(), targetType, targetID, session.Session.Account.ID, emoji)
 	} else {
 		err = h.repository.RemoveReaction(r.Context(), targetType, targetID, session.Session.Account.ID, emoji)
 	}
@@ -627,6 +810,9 @@ func (h *Handler) reactionOp(w http.ResponseWriter, r *http.Request, targetType,
 	if err != nil {
 		h.writeRepositoryError(w, err)
 		return
+	}
+	if inserted && targetType == ReactionTargetExperience {
+		h.notifyExperienceReaction(r, session.Session.Account, targetID)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -643,6 +829,8 @@ func (h *Handler) writeRepositoryError(w http.ResponseWriter, err error) {
 		writeContentError(w, http.StatusConflict, "invalid_status", "content status transition is invalid")
 	case errors.Is(err, ErrAdminRequired):
 		writeContentError(w, http.StatusForbidden, "admin_required", "administrator permission is required")
+	case errors.Is(err, ErrInvalidThumbnail):
+		writeContentError(w, http.StatusBadRequest, "invalid_thumbnail", "thumbnail is invalid")
 	default:
 		writeContentError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 	}

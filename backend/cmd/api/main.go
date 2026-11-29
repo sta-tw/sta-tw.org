@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"sta-backend/internal/accountapplications"
+	"sta-backend/internal/accountarea"
 	"sta-backend/internal/accountmail"
 	"sta-backend/internal/admin"
 	"sta-backend/internal/admissions"
@@ -27,6 +28,7 @@ import (
 	"sta-backend/internal/community"
 	"sta-backend/internal/config"
 	"sta-backend/internal/content"
+	"sta-backend/internal/contentviews"
 	"sta-backend/internal/db"
 	"sta-backend/internal/discordmail"
 	"sta-backend/internal/email"
@@ -39,6 +41,7 @@ import (
 	"sta-backend/internal/notifications"
 	"sta-backend/internal/obs"
 	"sta-backend/internal/portfolio"
+	"sta-backend/internal/portfolios"
 	"sta-backend/internal/profile"
 	"sta-backend/internal/publicstats"
 	"sta-backend/internal/results"
@@ -129,6 +132,8 @@ func run(logger *slog.Logger) error {
 	var discoveryHandler *brochurediscovery.Handler
 	var ingestionService *ingestion.Service
 	var eventHub *events.Hub
+	var viewRecorder *contentviews.Recorder
+	var interactionNotifier *notifications.PostgresRepository
 	registrars := make([]httpapi.RouteRegistrar, 0, 2)
 	var readiness httpapi.ReadinessCheck
 	var readinessChecks []httpapi.NamedCheck
@@ -186,8 +191,11 @@ func run(logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		defer databasePool.Close()
 		eventHub = events.NewHub(hubCtx, databasePool, logger)
+		defer func() {
+			hubCancel()
+			databasePool.Close()
+		}()
 		publicStatsHandler, err := publicstats.NewHandler(databasePool)
 		if err != nil {
 			return err
@@ -243,6 +251,7 @@ func run(logger *slog.Logger) error {
 			}
 		}
 		if providerConfigured(cfg.DiscordOAuth) {
+			authService.ConfigureDiscordOAuthBot(cfg.DiscordOAuthBot())
 			if err := authService.ConfigureOAuth("discord", auth.OAuthProviderSettings{
 				ClientID:     cfg.DiscordOAuth.ClientID,
 				ClientSecret: cfg.DiscordOAuth.ClientSecret,
@@ -250,6 +259,7 @@ func run(logger *slog.Logger) error {
 				AuthURL:      "https://discord.com/oauth2/authorize",
 				TokenURL:     "https://discord.com/api/oauth2/token",
 				UserInfoURL:  "https://discord.com/api/users/@me",
+				Scopes:       []string{"identify", "email"},
 			}); err != nil {
 				return err
 			}
@@ -406,6 +416,11 @@ func run(logger *slog.Logger) error {
 			return err
 		}
 		registrars = append(registrars, admissionAdminHandler.RegisterRoutes)
+		programLinksHandler, err := admissions.NewProgramLinksHandler(authService, admissionRepository, admissionsInvalidators...)
+		if err != nil {
+			return err
+		}
+		registrars = append(registrars, programLinksHandler.RegisterRoutes)
 		discoveryRepository, err := brochurediscovery.NewPostgresRepository(databasePool)
 		if err != nil {
 			return err
@@ -441,7 +456,7 @@ func run(logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		applicationHandler, err := applications.NewHandler(authService, applicationRepository)
+		applicationHandler, err := applications.NewHandler(authService, applicationRepository, fieldCipher, cfg.LookupHMACKey)
 		if err != nil {
 			return err
 		}
@@ -456,6 +471,7 @@ func run(logger *slog.Logger) error {
 			return err
 		}
 		contentHandler.ConfigureDistributedLimiter(distributedLimiter)
+		contentHandler.ConfigureThumbnailStorage(blobStore, fileScanner)
 		registrars = append(registrars, contentHandler.RegisterRoutes)
 		resultRepository, err = results.NewPostgresRepository(databasePool, cfg.LookupHMACKey)
 		if err != nil {
@@ -496,10 +512,16 @@ func run(logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		discordDMEnabled := cfg.DiscordOAuthBot() != ""
 		authService.ConfigureEmailVerification(notificationRepository, cfg.PublicBaseURL)
 		if pg, ok := notificationRepository.(*notifications.PostgresRepository); ok {
 			pg.SetEventPublisher(eventHub)
+			pg.ConfigureDelivery(cfg.PublicBaseURL, discordDMEnabled)
 			contributionHandler.ConfigureEmailQueue(pg)
+			contentHandler.ConfigureNotifier(pg)
+			viewRecorder = contentviews.NewRecorder(databasePool, pg)
+			contentHandler.ConfigureViews(viewRecorder)
+			interactionNotifier = pg
 		}
 		notificationHandler, err := notifications.NewHandler(authService, notificationRepository)
 		if err != nil {
@@ -510,6 +532,7 @@ func run(logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		supportRepository.EnableDiscordDM(discordDMEnabled)
 		supportHandler, err := support.NewHandlerWithConfigAndScanner(authService, supportRepository, cfg.DiscordSupportWebhookSecret, cfg.SupportEmailWebhookSecret, cfg.LookupHMACKey, blobStore, fileScanner)
 		if err != nil {
 			return err
@@ -525,12 +548,23 @@ func run(logger *slog.Logger) error {
 			return err
 		}
 		verificationService.ConfigureDistributedLimiter(distributedLimiter)
+		if admissionRepository != nil {
+			verificationService.ConfigureCurrentAcademicYear(func(ctx context.Context) (int, error) {
+				year, _, err := admissionRepository.GetDisplayLatestAcademicYear(ctx)
+				return year, err
+			})
+		}
 		verificationHandler, err := verification.NewHandlerWithScanner(authService, verificationService, verificationRepository, blobStore, fileScanner)
 		if err != nil {
 			return err
 		}
 		verificationHandler.ConfigureDistributedLimiter(distributedLimiter)
 		registrars = append(registrars, verificationHandler.RegisterRoutes)
+		accountAreaHandler, err := accountarea.NewHandler(authService, databasePool)
+		if err != nil {
+			return err
+		}
+		registrars = append(registrars, accountAreaHandler.RegisterRoutes)
 		if authService != nil && blobStore != nil {
 			mailRoutesRepository, err := mailroutes.NewPostgresRepository(databasePool)
 			if err != nil {
@@ -697,6 +731,23 @@ func run(logger *slog.Logger) error {
 		}
 		portfolioHandler.ConfigureDistributedLimiter(distributedLimiter)
 		registrars = append(registrars, portfolioHandler.RegisterRoutes)
+
+		portfoliosRepository, err := portfolios.NewPostgresRepository(databasePool)
+		if err != nil {
+			return err
+		}
+		portfoliosHandler, err := portfolios.NewHandler(authService, portfoliosRepository, blobStore, fileScanner)
+		if err != nil {
+			return err
+		}
+		portfoliosHandler.ConfigureDistributedLimiter(distributedLimiter)
+		if interactionNotifier != nil {
+			portfoliosHandler.ConfigureNotifier(interactionNotifier)
+		}
+		if viewRecorder != nil {
+			portfoliosHandler.ConfigureViews(viewRecorder)
+		}
+		registrars = append(registrars, portfoliosHandler.RegisterRoutes)
 
 		profileRepository, err := profile.NewPostgresRepository(databasePool)
 		if err != nil {

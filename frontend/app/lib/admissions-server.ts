@@ -1,4 +1,5 @@
 import type { AdmissionProgram } from "./api/admissions";
+import { parseDisplayLatestAcademicYear } from "./admissions-year";
 
 const API_BASE_URL = (
     process.env.STA_INTERNAL_API_BASE_URL ||
@@ -23,4 +24,18 @@ export async function getProgramForPage(identifier: string): Promise<AdmissionPr
 
     const payload = (await response.json()) as { data: AdmissionProgram };
     return payload.data;
+}
+
+/** Fetches the public display-year boundary for request-time program pages. */
+export async function getDisplayLatestAcademicYearForPage(): Promise<number> {
+    const response = await fetch(`${API_BASE_URL}/api/v1/admissions/display-latest-year`, {
+        headers: { Accept: "application/json" },
+        cache: "no-store"
+    });
+
+    if (!response.ok) {
+        throw new Error(`Failed to load display latest academic year (${response.status})`);
+    }
+
+    return parseDisplayLatestAcademicYear(await response.json());
 }

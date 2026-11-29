@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import BrochureProgramView from "../program-view";
-import { getProgramForPage } from "../../../lib/admissions-server";
+import {
+    getDisplayLatestAcademicYearForPage,
+    getProgramForPage
+} from "../../../lib/admissions-server";
+import { getExternalLinkPreviews } from "../../../lib/link-previews";
+import { admissionProgramPreviewLinks } from "../../../lib/admissions-brochures";
 import type { AdmissionProgram } from "../../../lib/api/admissions";
 import { programHref } from "../../../lib/routes";
 
@@ -40,8 +45,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function BrochureProgramPage({ params }: PageProps) {
     const { identifier } = await params;
-    const program = await getProgramForPage(identifier);
+    const [program, displayLatestAcademicYear] = await Promise.all([
+        getProgramForPage(identifier),
+        getDisplayLatestAcademicYearForPage()
+    ]);
     if (!program) notFound();
+    const externalLinkPreviews = await getExternalLinkPreviews(
+        admissionProgramPreviewLinks(program)
+    );
 
-    return <BrochureProgramView program={program} />;
+    return (
+        <BrochureProgramView
+            program={program}
+            displayLatestAcademicYear={displayLatestAcademicYear}
+            externalLinkPreviews={externalLinkPreviews}
+        />
+    );
 }

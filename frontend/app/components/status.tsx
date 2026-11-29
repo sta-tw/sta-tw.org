@@ -95,17 +95,39 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
 export function EmptyState({
     title,
     description,
-    action
+    action,
+    compact = false
 }: {
     title: string;
     description?: ReactNode;
     action?: ReactNode;
+    /** Smaller padding and type, for empty tables and dense panels. */
+    compact?: boolean;
 }) {
     return (
-        <div className="flex flex-col items-center gap-3 rounded-[var(--radius-panel)] border border-dashed border-ink/20 px-5 py-12 text-center">
-            <p className="font-sans text-lg font-medium text-ink">{title}</p>
+        <div
+            className={twMerge(
+                "flex flex-col items-center gap-3 rounded-[var(--radius-panel)] border border-dashed border-ink/20 px-5 py-12 text-center",
+                compact && "gap-2 rounded-[var(--radius-control)] px-4 py-8"
+            )}
+        >
+            <p
+                className={twMerge(
+                    "font-sans text-lg font-medium text-ink",
+                    compact && "text-base"
+                )}
+            >
+                {title}
+            </p>
             {description && (
-                <p className="max-w-md font-sans text-base text-copy-muted">{description}</p>
+                <p
+                    className={twMerge(
+                        "max-w-md font-sans text-base text-copy-muted",
+                        compact && "text-sm"
+                    )}
+                >
+                    {description}
+                </p>
             )}
             {action && <div className="mt-2">{action}</div>}
         </div>
@@ -136,6 +158,7 @@ export function Resource<T>({
 }
 
 export type BadgeTone = "neutral" | "pending" | "success" | "danger";
+export type BadgeSize = "base" | "sm";
 
 const badgeTones: Record<BadgeTone, string> = {
     neutral: "bg-ink/8 text-ink",
@@ -144,23 +167,39 @@ const badgeTones: Record<BadgeTone, string> = {
     danger: "bg-danger/10 text-danger"
 };
 
+const badgeSizes: Record<BadgeSize, string> = {
+    base: "px-3 py-1 text-sm",
+    sm: "px-2.5 py-0.5 text-xs"
+};
+
+/** StatusBadge's classes, for the rare pill that must be another element
+ * (e.g. a badge-shaped dialog trigger). `tone: null` returns the layout
+ * only, for callers supplying their own colors. */
+export function statusBadgeClass({
+    tone = "neutral",
+    size = "base"
+}: { tone?: BadgeTone | null; size?: BadgeSize } = {}) {
+    return twMerge(
+        "inline-flex shrink-0 items-center rounded-full font-sans font-medium whitespace-nowrap",
+        badgeSizes[size],
+        tone && badgeTones[tone]
+    );
+}
+
 export function StatusBadge({
     tone = "neutral",
+    size = "base",
     className,
     children
 }: {
     tone?: BadgeTone;
+    /** "sm" for dense tables and lists. */
+    size?: BadgeSize;
     className?: string;
     children: ReactNode;
 }) {
     return (
-        <span
-            className={twMerge(
-                "inline-flex shrink-0 items-center rounded-full px-3 py-1 font-sans text-sm font-medium whitespace-nowrap",
-                badgeTones[tone],
-                className
-            )}
-        >
+        <span className={twMerge(statusBadgeClass({ tone, size }), className, "whitespace-nowrap")}>
             {children}
         </span>
     );

@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import FaqAccordion from "../components/faq-accordion";
+import { formatNumericDate } from "../lib/format";
+
+const UPDATED_AT = "2026-07-01";
 
 export const metadata: Metadata = {
     title: "常見問題 | S.T.A 特殊選才資源網",
@@ -8,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function FaqPage() {
     return (
-        <main className="flex-1 bg-surface bg-[radial-gradient(circle,rgba(54,53,53,0.055)_1.5px,transparent_1.5px)] bg-[length:24px_24px]">
+        <main className="article-dots flex-1 bg-surface">
             <section
                 aria-labelledby="faq-title"
                 className="mx-auto w-full max-w-screen-xl px-5 pt-10 pb-16 sm:px-6 sm:pt-12 sm:pb-20 lg:px-16 lg:pt-12 lg:pb-24"
@@ -22,10 +25,10 @@ export default function FaqPage() {
                         常見問題
                     </h1>
                     <time
-                        dateTime="2026-07-01"
-                        className="text-center font-sans text-base text-ink sm:text-lg lg:justify-self-end lg:text-right"
+                        dateTime={UPDATED_AT}
+                        className="text-center font-sans text-sm text-copy-muted sm:text-base lg:justify-self-end lg:text-right"
                     >
-                        Update Date : 2026 / 7 / 01
+                        更新日期：{formatNumericDate(UPDATED_AT)}
                     </time>
                 </div>
 

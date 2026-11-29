@@ -15,6 +15,8 @@ import { notifyAuthChanged } from "../lib/auth-events";
 import { safeNextPath } from "../lib/login-redirect";
 
 const linkStyle = `font-bold underline-offset-4 hover:underline focus-ring`;
+const isPreviewBuild = process.env.NEXT_PUBLIC_STA_PREVIEW_MODE === "true";
+const productionAccountHref = (path: string) => `https://sta-tw.org${path}`;
 
 function loginErrorMessage(error: unknown): string {
     if (error instanceof ApiError) {
@@ -50,10 +52,15 @@ export function LoginFormFromParams() {
 
 export default function LoginForm({
     next = "/",
-    oauthError = null
+    oauthError = null,
+    onSuccess,
+    showOAuth = true
 }: {
     next?: string;
     oauthError?: string | null;
+    /** Replaces the redirect to `next` (e.g. /oauth signs in in place). */
+    onSuccess?: () => void;
+    showOAuth?: boolean;
 }) {
     const router = useRouter();
     const [notice, setNotice] = useState("");
@@ -79,31 +86,35 @@ export default function LoginForm({
                 </p>
             )}
 
-            <div className="flex flex-col gap-3">
-                {oauthProviders.map(({ id, label }) => {
-                    const Icon = oauthProviderIcons[id];
-                    return (
-                        <Button
-                            key={id}
-                            asChild
-                            variant="secondary"
-                            size="base"
-                            className="w-full gap-3"
-                        >
-                            <a href={oauthLoginUrl(id, next)}>
-                                <Icon className="size-5 shrink-0" />
-                                使用 {label} 登入
-                            </a>
-                        </Button>
-                    );
-                })}
-            </div>
+            {showOAuth && !isPreviewBuild && (
+                <>
+                    <div className="flex flex-col gap-3">
+                        {oauthProviders.map(({ id, label }) => {
+                            const Icon = oauthProviderIcons[id];
+                            return (
+                                <Button
+                                    key={id}
+                                    asChild
+                                    variant="secondary"
+                                    size="base"
+                                    className="w-full gap-3"
+                                >
+                                    <a href={oauthLoginUrl(id, next)}>
+                                        <Icon className="size-5 shrink-0" />
+                                        使用 {label} 登入
+                                    </a>
+                                </Button>
+                            );
+                        })}
+                    </div>
 
-            <div className="my-6 flex items-center gap-4 text-sm text-copy-muted">
-                <span aria-hidden className="h-px flex-1 bg-ink/15" />
-                或以帳號密碼登入
-                <span aria-hidden className="h-px flex-1 bg-ink/15" />
-            </div>
+                    <div className="my-6 flex items-center gap-4 text-sm text-copy-muted">
+                        <span aria-hidden className="h-px flex-1 bg-ink/15" />
+                        或以帳號密碼登入
+                        <span aria-hidden className="h-px flex-1 bg-ink/15" />
+                    </div>
+                </>
+            )}
 
             <form
                 className="flex flex-col gap-4"
@@ -124,6 +135,10 @@ export default function LoginForm({
                     login({ username, password, turnstile_token: turnstileToken })
                         .then(() => {
                             notifyAuthChanged();
+                            if (onSuccess) {
+                                onSuccess();
+                                return;
+                            }
                             router.push(next);
                             router.refresh();
                         })
@@ -165,13 +180,23 @@ export default function LoginForm({
             </p>
 
             <div className="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-sm text-ink">
-                <Link href="/reset-password" className={linkStyle}>
+                <Link
+                    href={
+                        isPreviewBuild
+                            ? productionAccountHref("/reset-password/")
+                            : "/reset-password"
+                    }
+                    className={linkStyle}
+                >
                     忘記密碼
                 </Link>
                 <span aria-hidden className="h-4 w-px bg-ink/25" />
                 <span>
                     沒有帳號？
-                    <Link href="/register" className={linkStyle}>
+                    <Link
+                        href={isPreviewBuild ? productionAccountHref("/register/") : "/register"}
+                        className={linkStyle}
+                    >
                         註冊
                     </Link>
                 </span>

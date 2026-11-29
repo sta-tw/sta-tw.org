@@ -9,6 +9,7 @@ import type { BrochureSearchFilters } from "../lib/brochure-types";
 import { searchBrochurePrograms, type BrochureSearchProgram } from "../lib/api/admissions";
 import { ApiError } from "../lib/api/types";
 import { publicPath } from "../lib/public-path";
+import Button from "./button";
 import InfoTooltip from "./info-tooltip";
 import Select from "./select";
 import { programHref } from "../lib/routes";
@@ -134,7 +135,7 @@ export default function BrochureSearch() {
                     <label htmlFor="brochure-keyword" className="sr-only">
                         搜尋簡章
                     </label>
-                    <div className="group flex min-h-15 items-center gap-3 rounded-[var(--radius-control)] border-2 border-accent-yellow-deep bg-accent-yellow/80 px-4 shadow-sm transition-shadow focus-within:shadow-[0_0_0_4px_rgba(255,225,132,0.45)] sm:min-h-17 sm:px-5">
+                    <div className="group flex min-h-15 items-center gap-3 rounded-[var(--radius-control)] border-2 border-accent-yellow-deep bg-accent-yellow/80 px-4 transition-shadow focus-within:ring-4 focus-within:ring-accent-yellow/45 sm:min-h-17 sm:px-5">
                         <Search aria-hidden className="h-5 w-5 shrink-0 text-ink sm:h-6 sm:w-6" />
                         <input
                             id="brochure-keyword"
@@ -145,12 +146,13 @@ export default function BrochureSearch() {
                             placeholder="試著搜尋「國立複雜大學 超級複雜系」"
                             className="min-w-0 flex-1 bg-transparent font-sans text-base text-ink placeholder:text-ink/50 focus:outline-none sm:text-xl"
                         />
-                        <button
+                        <Button
                             type="submit"
-                            className="hidden h-10 shrink-0 cursor-pointer rounded-[calc(var(--radius-control)-0.25rem)] bg-button px-4 font-sans text-sm font-bold text-button-foreground focus-ring transition-colors hover:bg-button-hover sm:inline-flex sm:items-center"
+                            size="sm"
+                            className="hidden shrink-0 rounded-[var(--radius-small)] sm:inline-flex"
                         >
                             搜尋
-                        </button>
+                        </Button>
                     </div>
 
                     <fieldset className="mt-9 border-0 p-0 sm:mt-11">
@@ -287,7 +289,7 @@ export default function BrochureSearch() {
                                         <Link
                                             href={programHref(program.program_identifier)}
                                             prefetch={false}
-                                            className="group flex h-full flex-col rounded-[var(--radius-panel)] border border-ink/10 bg-surface/80 p-5 shadow-sm focus-ring transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-[var(--shadow-card)] sm:p-6"
+                                            className="group flex h-full flex-col rounded-[var(--radius-panel)] border border-ink/10 bg-surface/80 p-5 focus-ring transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-[var(--shadow-card)] sm:p-6"
                                         >
                                             <p className="font-sans text-sm text-ink/60">
                                                 {program.school_name}
@@ -302,7 +304,7 @@ export default function BrochureSearch() {
                                                         key={fact.label}
                                                         className="flex items-center gap-1.5"
                                                     >
-                                                        <dt className="rounded-md bg-accent-green/55 px-1.5 py-0.5 font-sans text-xs font-medium text-ink">
+                                                        <dt className="rounded-[var(--radius-small)] bg-accent-green/55 px-1.5 py-0.5 font-sans text-xs font-medium text-ink">
                                                             {fact.label}
                                                         </dt>
                                                         <dd className="font-sans text-sm text-ink/70">
@@ -337,39 +339,29 @@ export default function BrochureSearch() {
                             className="mt-8 flex items-center justify-center gap-4 font-sans text-sm text-ink/70"
                         >
                             {page > 1 ? (
-                                <Link
-                                    href={pageHref(page - 1)}
-                                    prefetch={false}
-                                    className="rounded-md border border-ink/15 px-4 py-2 underline decoration-ink/30 underline-offset-4 hover:text-ink"
-                                >
-                                    上一頁
-                                </Link>
+                                <Button asChild variant="secondary" size="sm">
+                                    <Link href={pageHref(page - 1)} prefetch={false}>
+                                        上一頁
+                                    </Link>
+                                </Button>
                             ) : (
-                                <span
-                                    aria-disabled="true"
-                                    className="rounded-md border border-ink/10 px-4 py-2 text-ink/35"
-                                >
+                                <Button type="button" variant="secondary" size="sm" disabled>
                                     上一頁
-                                </span>
+                                </Button>
                             )}
                             <span>
                                 第 {page} / {pageCount} 頁
                             </span>
                             {page < pageCount ? (
-                                <Link
-                                    href={pageHref(page + 1)}
-                                    prefetch={false}
-                                    className="rounded-md border border-ink/15 px-4 py-2 underline decoration-ink/30 underline-offset-4 hover:text-ink"
-                                >
-                                    下一頁
-                                </Link>
+                                <Button asChild variant="secondary" size="sm">
+                                    <Link href={pageHref(page + 1)} prefetch={false}>
+                                        下一頁
+                                    </Link>
+                                </Button>
                             ) : (
-                                <span
-                                    aria-disabled="true"
-                                    className="rounded-md border border-ink/10 px-4 py-2 text-ink/35"
-                                >
+                                <Button type="button" variant="secondary" size="sm" disabled>
                                     下一頁
-                                </span>
+                                </Button>
                             )}
                         </nav>
                     )}

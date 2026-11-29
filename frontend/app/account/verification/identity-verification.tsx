@@ -20,7 +20,7 @@ import {
     type SchoolDirectory
 } from "../../components/school-picker";
 import VerificationForm from "./verification-form";
-import { documentTypeOptions, identityTypeOptions } from "./verification-options";
+import { documentTypeLabelFor, identityTypeOptions } from "./verification-options";
 
 const INACTIVE = new Set(["cancelled", "expired", "revoked"]);
 
@@ -32,11 +32,15 @@ function Summary({
     schools: SchoolDirectory;
 }) {
     const school =
-        findSchoolByCode(schools.schools, request.school_code)?.school_name ?? request.school_code;
+        request.school_name ||
+        (request.school_code
+            ? (findSchoolByCode(schools.schools, request.school_code)?.school_name ??
+              request.school_code)
+            : "未指定");
     const rows: [string, string | undefined][] = [
         ["申請的身分別", labelOf(identityTypeOptions, request.identity_type)],
-        ["提交文件類別", labelOf(documentTypeOptions, request.document_type)],
-        ["學校", school],
+        ["提交文件類別", documentTypeLabelFor(request.identity_type, request.document_type)],
+        [request.school_directory_id ? "高中職就讀學校" : "學校", school],
         ["學年度", `${request.academic_year} 學年度`],
         ["學群", request.academic_fields?.join("、")],
         ["已上傳文件", `${request.document_count} 份`],
@@ -72,7 +76,7 @@ export default function IdentityVerification() {
     return (
         <Card
             title="身分驗證"
-            description="上傳學生證或錄取通知，通過審核後即可使用備審上傳與交叉查榜等功能。"
+            description="選擇符合您的身分並提交佐證文件，審核通過後即可使用相應的帳號功能。"
             className="flex flex-col gap-5"
         >
             <Resource state={state} reload={reload} loadingLabel="正在載入驗證狀態">

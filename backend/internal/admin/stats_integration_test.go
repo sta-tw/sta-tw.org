@@ -80,7 +80,12 @@ func TestCollectStatsCountsSeededRows(t *testing.T) {
 	ctx := context.Background()
 
 	dbtest.InsertAdmin(t, ctx, pool)
-	dbtest.InsertStudent(t, ctx, pool)
+	student := dbtest.InsertStudent(t, ctx, pool)
+	if _, err := pool.Exec(ctx, `
+		UPDATE accounts SET school_identity_verified = true, identity_type = 'student' WHERE id = $1
+	`, student); err != nil {
+		t.Fatalf("label student identity: %v", err)
+	}
 	dbtest.InsertAccount(t, ctx, pool, "")
 
 	before, err := collectStats(ctx, pool)

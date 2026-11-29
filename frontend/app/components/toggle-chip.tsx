@@ -7,10 +7,10 @@ import { twMerge } from "tailwind-merge";
 const chipClass =
     "inline-flex min-h-10 cursor-pointer items-center justify-center rounded-full border border-ink/15 bg-surface px-4 py-1.5 font-sans text-sm font-medium text-copy-muted transition-colors hover:border-ink/30 hover:text-ink focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=on]:text-ink sm:text-base";
 
+/** "On" is always green, like tabs and other selected states; yellow is kept
+ * for attention (pending, warnings), and actions use Button. */
 const toneClasses = {
-    green: "data-[state=on]:border-accent-green-strong data-[state=on]:bg-accent-green",
-    /** The brochure page's action pills (簡章下載, 新增至日曆) are yellow. */
-    yellow: "data-[state=on]:border-transparent data-[state=on]:bg-accent-yellow/75 data-[state=on]:hover:bg-accent-yellow"
+    green: "data-[state=on]:border-accent-green-strong data-[state=on]:bg-accent-green"
 } as const;
 
 type Tone = keyof typeof toneClasses;

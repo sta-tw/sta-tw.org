@@ -1,4 +1,4 @@
-import { apiFetch } from "./client";
+import { API_BASE_URL, apiFetch } from "./client";
 import type { Account } from "./types";
 
 export interface RegisterInput {
@@ -110,5 +110,36 @@ export function verifyAdminMfa(code: string) {
     return apiFetch<VerifyAdminMfaResult>("/api/v1/auth/admin-mfa/verify", {
         method: "POST",
         body: { code }
+    });
+}
+
+export type OAuthProvider = "google" | "discord";
+
+export function oauthLoginUrl(provider: OAuthProvider) {
+    return `${API_BASE_URL}/api/v1/auth/oauth/${provider}/start`;
+}
+
+export interface OAuthRegistration {
+    provider: OAuthProvider;
+    email: string;
+    csrf_token: string;
+}
+
+export function getOAuthRegistration() {
+    return apiFetch<OAuthRegistration>("/api/v1/auth/oauth/registration");
+}
+
+export function completeOAuthRegistration(input: RegisterInput & { csrf_token: string }) {
+    return apiFetch<{ verification_required: boolean }>("/api/v1/auth/oauth/registration", {
+        method: "POST",
+        body: input
+    });
+}
+
+/** Start binding a login identity to the currently authenticated account. */
+export function startOAuthLoginBinding(provider: OAuthProvider, returnTo = "/account") {
+    return apiFetch<{ authorization_url: string }>(`/api/v1/auth/oauth/${provider}/bind/start`, {
+        method: "POST",
+        query: { purpose: "login", return_to: returnTo }
     });
 }

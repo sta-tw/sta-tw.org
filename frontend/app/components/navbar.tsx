@@ -22,6 +22,7 @@ const logoIcon = publicPath("/logo.svg");
 const navLinks = [
     { label: "文章總覽", href: "/articlemain" },
     { label: "簡章搜尋", href: "/bochures" },
+    { label: "備審分享", href: "/portfolio" },
     { label: "討論區", href: "/forum" }
 ];
 
@@ -29,10 +30,10 @@ type NavLink = { label: string; href: string };
 
 /** The signed-in user's menu entries; admin links keep the old rule (full
  * admins get 後台管理, admissions moderators only 簡章管理). */
-function accountLinks(me: NonNullable<CurrentAccountState["me"]>): NavLink[] {
+function accountLinks({ me, profileSlug }: SignedIn): NavLink[] {
     const links = [
         { label: "我的帳號", href: "/account/profile" },
-        { label: "個人頁面", href: userHref(me.account.username) }
+        { label: "個人頁面", href: profileSlug ? userHref(profileSlug) : "/account/profile/" }
     ];
     if (me.is_admin) links.push({ label: "後台管理", href: "/admin" });
     else if (me.can_manage_admissions) links.push({ label: "簡章管理", href: "/admin/admissions" });
@@ -125,12 +126,6 @@ function DesktopNavigation({ account }: { account: CurrentAccountState }) {
                         {link.label}
                     </Link>
                 ))}
-                <Link
-                    href="/report-data"
-                    className="hidden font-sans text-nav tracking-[-0.1px] text-ink/75 transition-colors hover:text-ink xl:inline-flex"
-                >
-                    資料回報
-                </Link>
                 <RelatedSitesDesktopMenu />
             </div>
 
@@ -179,7 +174,7 @@ function AccountMenu({ account }: { account: SignedIn }) {
                     <DropdownMenu.Label className="truncate px-3 pt-1 pb-2 font-sans text-sm text-copy-muted">
                         {username}
                     </DropdownMenu.Label>
-                    {accountLinks(account.me).map((link) => (
+                    {accountLinks(account).map((link) => (
                         <DropdownMenu.Item key={link.href} asChild className={menuItemClass}>
                             <Link href={link.href}>{link.label}</Link>
                         </DropdownMenu.Item>
@@ -255,9 +250,6 @@ function MobileNavigation({
                         {link.label}
                     </Link>
                 ))}
-                <Link href="/report-data" onClick={onNavigate} className={mobileLinkClass}>
-                    資料回報
-                </Link>
                 <RelatedSitesMobileMenu onNavigate={onNavigate} />
             </nav>
 
@@ -272,7 +264,7 @@ function MobileNavigation({
                             {account.me.account.username}
                         </span>
                     </div>
-                    {accountLinks(account.me).map((link) => (
+                    {accountLinks(account).map((link) => (
                         <Link
                             key={link.href}
                             href={link.href}

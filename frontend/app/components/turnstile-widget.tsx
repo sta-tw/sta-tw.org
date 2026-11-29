@@ -2,6 +2,7 @@
 
 import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
+import { useCspNonce } from "./csp-nonce-provider";
 
 const siteKey = "0x4AAAAAAFEeQVe0smpckO5a";
 
@@ -36,6 +37,7 @@ type Props = {
 };
 
 export default function TurnstileWidget({ action, onTokenChange, resetSignal }: Props) {
+    const nonce = useCspNonce();
     const containerRef = useRef<HTMLDivElement>(null);
     const widgetIdRef = useRef<string | null>(null);
     const callbackRef = useRef(onTokenChange);
@@ -47,7 +49,8 @@ export default function TurnstileWidget({ action, onTokenChange, resetSignal }: 
     }, [onTokenChange]);
 
     useEffect(() => {
-        if (!scriptReady || !window.turnstile || !containerRef.current || widgetIdRef.current) return;
+        if (!scriptReady || !window.turnstile || !containerRef.current || widgetIdRef.current)
+            return;
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
             sitekey: siteKey,
             action,
@@ -76,6 +79,7 @@ export default function TurnstileWidget({ action, onTokenChange, resetSignal }: 
             <Script
                 src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
                 strategy="afterInteractive"
+                nonce={nonce ?? undefined}
                 onReady={() => setScriptReady(true)}
                 onError={() => setScriptError(true)}
             />
