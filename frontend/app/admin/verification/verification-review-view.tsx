@@ -12,6 +12,10 @@ import {
     X
 } from "lucide-react";
 import Button from "../../components/button";
+import Field from "../../components/field";
+import { Textarea } from "../../components/input";
+import Notice from "../../components/notice";
+import { StatusBadge } from "../../components/status";
 import { identityTypeLabels } from "../../lib/api/profile";
 import {
     getAdminVerificationDocumentPreview,
@@ -26,14 +30,13 @@ import {
 import { useAdmin } from "../admin-context";
 import {
     AdminDialog,
+    AdminPageHeader,
     AdminPanel,
-    Badge,
     describeError,
     EmptyState,
     ErrorText,
     formatDate,
-    LoadingState,
-    textareaClass
+    LoadingState
 } from "../admin-ui";
 
 type Decision = "approve" | "reject";
@@ -184,19 +187,16 @@ export default function VerificationReviewView() {
     const canApprove = Boolean(selected && selected.document_count > 0 && documents?.length);
 
     return (
-        <div className="flex flex-col gap-6">
-            <header className="flex flex-wrap items-end justify-between gap-3 border-b border-ink/10 pb-5">
-                <div>
-                    <p className="font-sans text-sm text-copy-muted">管理後台／帳號審核</p>
-                    <h1 className="mt-2 font-serif text-hero-subtitle text-ink">身份驗證</h1>
-                    <p className="mt-2 max-w-3xl font-sans text-sm leading-6 text-copy-muted">
-                        帳號是否顯示「已驗證」，依學校身份驗證結果判定；通過後才會顯示對應身份。
-                    </p>
-                </div>
+        <AdminPageHeader
+            group="帳號審核"
+            title="身份驗證"
+            description="帳號是否顯示「已驗證」，依學校身份驗證結果判定；通過後才會顯示對應身份。"
+            actions={
                 <Button
                     type="button"
                     variant="secondary"
-                    className="h-10 gap-2 px-4 text-sm"
+                    size="sm"
+                    className="gap-2"
                     onClick={() => setRefreshKey((value) => value + 1)}
                     disabled={queueLoading}
                 >
@@ -207,37 +207,31 @@ export default function VerificationReviewView() {
                     )}
                     重新整理
                 </Button>
-            </header>
-
-            <AdminPanel className="flex items-start gap-3 border border-amber-200 bg-amber-50/70 p-4">
-                <ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-amber-800" />
-                <p className="font-sans text-sm leading-6 text-amber-900">
-                    新帳號與尚未完成學校身份驗證的帳號顯示「未驗證」。待審期間不會授予申請身份；學校信箱驗證成功或管理員核准佐證後，才會更新為「已驗證」及對應身份。
-                </p>
-            </AdminPanel>
+            }
+        >
+            <Notice tone="warning" icon={<ShieldCheck />}>
+                新帳號與尚未完成學校身份驗證的帳號顯示「未驗證」。待審期間不會授予申請身份；學校信箱驗證成功或管理員核准佐證後，才會更新為「已驗證」及對應身份。
+            </Notice>
 
             {notice ? (
-                <p
-                    role="status"
-                    className="rounded-[var(--radius-small)] bg-accent-green-strong/40 px-4 py-3 font-sans text-sm text-ink"
-                >
+                <Notice tone="success" role="status">
                     {notice}
-                </p>
+                </Notice>
             ) : null}
             {actionError ? <ErrorText>{actionError}</ErrorText> : null}
 
-            <div className="grid items-start gap-5 lg:grid-cols-[minmax(17rem,0.85fr)_minmax(0,1.5fr)]">
+            <div className="grid items-start gap-6 lg:grid-cols-[minmax(17rem,0.85fr)_minmax(0,1.5fr)]">
                 <AdminPanel className="overflow-hidden p-0">
-                    <div className="flex items-center justify-between border-b border-ink/10 px-4 py-4 sm:px-5">
-                        <div>
-                            <h2 className="font-serif text-xl text-ink">待審申請</h2>
-                            <p className="mt-1 font-sans text-xs text-copy-muted">
+                    <div className="flex items-center justify-between gap-3 border-b border-ink/10 px-4 py-4 sm:px-5">
+                        <div className="min-w-0">
+                            <h2 className="font-sans text-xl font-medium text-ink">待審申請</h2>
+                            <p className="mt-1 font-sans text-sm text-copy-muted">
                                 {requests?.length ?? 0} 件文件申請
                             </p>
                         </div>
-                        <Badge tone={requests?.length ? "warning" : "neutral"}>
+                        <StatusBadge size="sm" tone={requests?.length ? "pending" : "neutral"}>
                             {requests?.length ? "待處理" : "目前無待審"}
-                        </Badge>
+                        </StatusBadge>
                     </div>
                     {queueError ? (
                         <div className="p-5">
@@ -246,9 +240,11 @@ export default function VerificationReviewView() {
                     ) : queueLoading && requests === null ? (
                         <LoadingState label="載入待審申請…" />
                     ) : !requests?.length ? (
-                        <EmptyState label="目前沒有待審的文件驗證申請。" />
+                        <div className="p-4 sm:p-5">
+                            <EmptyState label="目前沒有待審的文件驗證申請。" />
+                        </div>
                     ) : (
-                        <ul className="divide-y divide-ink/5">
+                        <ul className="divide-y divide-ink/10">
                             {requests.map((request) => (
                                 <li key={request.id}>
                                     <button
@@ -260,17 +256,19 @@ export default function VerificationReviewView() {
                                         }}
                                         className={
                                             selectedID === request.id
-                                                ? "w-full border-l-4 border-accent-yellow bg-accent-yellow/15 px-4 py-4 text-left sm:px-5"
+                                                ? "w-full border-l-4 border-accent-yellow-deep bg-accent-yellow-light px-4 py-4 text-left sm:px-5"
                                                 : "w-full border-l-4 border-transparent px-4 py-4 text-left transition hover:bg-ink/[0.025] sm:px-5"
                                         }
                                     >
                                         <div className="flex items-start justify-between gap-2">
-                                            <span className="font-sans text-sm font-bold text-ink">
+                                            <span className="font-sans text-base font-medium text-ink">
                                                 {identityLabels[request.identity_type]}
                                             </span>
-                                            <Badge tone="warning">待審核</Badge>
+                                            <StatusBadge size="sm" tone="pending">
+                                                待審核
+                                            </StatusBadge>
                                         </div>
-                                        <p className="mt-2 font-sans text-sm text-ink/80">
+                                        <p className="mt-2 font-sans text-sm text-ink">
                                             {request.applicant_username || "申請人"}
                                         </p>
                                         <p className="mt-1 line-clamp-2 font-sans text-xs leading-5 text-copy-muted">
@@ -292,24 +290,24 @@ export default function VerificationReviewView() {
                 </AdminPanel>
 
                 {selected ? (
-                    <AdminPanel className="p-4 sm:p-6">
+                    <AdminPanel className="sm:p-7">
                         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-ink/10 pb-4">
-                            <div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <h2 className="font-serif text-xl text-ink">
+                            <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <h2 className="font-sans text-xl font-medium text-ink sm:text-2xl">
                                         {identityLabels[selected.identity_type]}申請
                                     </h2>
-                                    <Badge tone="warning">申請待審核</Badge>
+                                    <StatusBadge tone="pending">申請待審核</StatusBadge>
                                 </div>
                                 <p className="mt-1 font-sans text-sm text-copy-muted">
                                     申請人：{selected.applicant_username || "未提供名稱"}・
                                     {formatDate(selected.created_at)}
                                 </p>
                             </div>
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-ink/5 px-3 py-1.5 font-sans text-xs text-copy-muted">
+                            <StatusBadge className="gap-1.5">
                                 <FileText aria-hidden className="size-4" />
                                 {selected.document_count} 份佐證
-                            </span>
+                            </StatusBadge>
                         </div>
 
                         <dl className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -345,7 +343,7 @@ export default function VerificationReviewView() {
                         </dl>
 
                         <section className="mt-6 border-t border-ink/10 pt-5">
-                            <h3 className="font-sans text-sm font-bold text-ink">申請佐證</h3>
+                            <h3 className="font-sans text-base font-medium text-ink">申請佐證</h3>
                             {documentsError ? (
                                 <div className="mt-3">
                                     <ErrorText>{documentsError}</ErrorText>
@@ -353,9 +351,9 @@ export default function VerificationReviewView() {
                             ) : documents === null ? (
                                 <LoadingState label="載入佐證清單…" />
                             ) : documents.length === 0 ? (
-                                <p className="mt-3 rounded-[var(--radius-small)] bg-amber-50 px-3 py-3 font-sans text-sm text-amber-900">
+                                <Notice tone="warning" className="mt-3">
                                     目前沒有可檢視的佐證檔案，請確認資料後再處理申請。
-                                </p>
+                                </Notice>
                             ) : (
                                 <ul className="mt-3 flex flex-col gap-3">
                                     {documents.map((document) => {
@@ -363,7 +361,7 @@ export default function VerificationReviewView() {
                                         return (
                                             <li
                                                 key={document.id}
-                                                className="rounded-[var(--radius-small)] border border-ink/10 bg-white/60 p-3"
+                                                className="rounded-[var(--radius-control)] bg-ink/[0.03] p-4"
                                             >
                                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                                     <div className="min-w-0">
@@ -379,11 +377,12 @@ export default function VerificationReviewView() {
                                                             {formatDate(document.created_at)}
                                                         </p>
                                                     </div>
-                                                    <div className="flex shrink-0 flex-wrap gap-2">
+                                                    <div className="flex shrink-0 flex-wrap gap-3">
                                                         <Button
                                                             type="button"
                                                             variant="secondary"
-                                                            className="h-9 gap-2 px-3 text-sm"
+                                                            size="sm"
+                                                            className="gap-2"
                                                             disabled={previewLoadingID !== null}
                                                             onClick={() =>
                                                                 void loadPreview(
@@ -413,7 +412,7 @@ export default function VerificationReviewView() {
                                                                 target="_blank"
                                                                 rel="noopener noreferrer"
                                                                 referrerPolicy="no-referrer"
-                                                                className="inline-flex h-9 items-center gap-2 rounded-[var(--radius-small)] px-3 font-sans text-sm font-medium text-ink underline underline-offset-4"
+                                                                className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-small)] px-3 font-sans text-sm font-medium text-ink underline underline-offset-4"
                                                             >
                                                                 <ExternalLink
                                                                     aria-hidden
@@ -425,13 +424,13 @@ export default function VerificationReviewView() {
                                                     </div>
                                                 </div>
                                                 {isActivePreview ? (
-                                                    <div className="mt-3 overflow-hidden rounded-[var(--radius-small)] border border-ink/10 bg-ink/[0.035]">
+                                                    <div className="mt-3 overflow-hidden rounded-[var(--radius-small)] border border-ink/10 bg-surface">
                                                         <iframe
                                                             title={`${document.original_file_name} 佐證預覽`}
                                                             src={preview.url}
                                                             referrerPolicy="no-referrer"
                                                             loading="lazy"
-                                                            className="h-[65vh] min-h-[360px] w-full bg-white"
+                                                            className="h-[65vh] min-h-90 w-full bg-surface"
                                                         />
                                                     </div>
                                                 ) : null}
@@ -443,15 +442,16 @@ export default function VerificationReviewView() {
                         </section>
 
                         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 pt-5">
-                            <p className="max-w-xl font-sans text-xs leading-5 text-copy-muted">
+                            <p className="max-w-xl font-sans text-sm leading-relaxed text-copy-muted">
                                 通過後會立即授予「{identityLabels[selected.identity_type]}
                                 」身份；退回不會授予本次申請身份。
                             </p>
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex flex-wrap gap-3">
                                 <Button
                                     type="button"
                                     variant="secondary"
-                                    className="h-10 gap-2 px-4 text-sm"
+                                    size="sm"
+                                    className="gap-2"
                                     disabled={reviewLoading || selected.status !== "pending"}
                                     onClick={() => {
                                         setDecision("reject");
@@ -464,7 +464,8 @@ export default function VerificationReviewView() {
                                 </Button>
                                 <Button
                                     type="button"
-                                    className="h-10 gap-2 px-4 text-sm"
+                                    size="sm"
+                                    className="gap-2"
                                     disabled={
                                         reviewLoading ||
                                         selected.status !== "pending" ||
@@ -481,15 +482,13 @@ export default function VerificationReviewView() {
                             </div>
                         </div>
                         {!canApprove && documents !== null && !documentsError ? (
-                            <p className="mt-2 text-right font-sans text-xs text-amber-800">
+                            <p className="mt-2 font-sans text-sm text-copy-muted sm:text-right">
                                 尚無可用佐證，需補齊後才能核准。
                             </p>
                         ) : null}
                     </AdminPanel>
                 ) : (
-                    <AdminPanel className="flex min-h-64 items-center justify-center">
-                        <EmptyState label="從左側選取一筆待審申請以檢視資料。" />
-                    </AdminPanel>
+                    <EmptyState label="從列表選取一筆待審申請以檢視資料。" />
                 )}
             </div>
 
@@ -506,24 +505,22 @@ export default function VerificationReviewView() {
                 }
             >
                 {decision === "reject" ? (
-                    <label className="flex flex-col gap-1">
-                        <span className="font-sans text-xs text-copy-muted">退回原因（必填）</span>
-                        <textarea
-                            className={textareaClass}
+                    <Field label="退回原因" required hint="說明需補充或修正的資料。">
+                        <Textarea
+                            className="min-h-24 text-sm"
                             rows={4}
                             maxLength={2000}
                             value={reason}
                             onChange={(event) => setReason(event.target.value)}
-                            placeholder="說明需補充或修正的資料"
                         />
-                    </label>
+                    </Field>
                 ) : null}
                 {actionError ? <ErrorText>{actionError}</ErrorText> : null}
-                <div className="flex justify-end gap-2 pt-2">
+                <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
                     <Button
                         type="button"
                         variant="secondary"
-                        className="h-10 px-4 text-sm"
+                        size="base"
                         disabled={reviewLoading}
                         onClick={() => setDecision(null)}
                     >
@@ -532,7 +529,8 @@ export default function VerificationReviewView() {
                     <Button
                         type="button"
                         variant={decision === "reject" ? "danger" : undefined}
-                        className="h-10 gap-2 px-4 text-sm"
+                        size="base"
+                        className="gap-2"
                         disabled={reviewLoading || (decision === "reject" && !reason.trim())}
                         onClick={() => void submitReview()}
                     >
@@ -547,14 +545,14 @@ export default function VerificationReviewView() {
                     </Button>
                 </div>
             </AdminDialog>
-        </div>
+        </AdminPageHeader>
     );
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
     return (
         <div className="min-w-0">
-            <dt className="font-sans text-xs font-bold tracking-wide text-copy-muted">{label}</dt>
+            <dt className="font-sans text-xs text-copy-muted">{label}</dt>
             <dd className="mt-1 font-sans text-sm leading-6 break-words text-ink">{value}</dd>
         </div>
     );

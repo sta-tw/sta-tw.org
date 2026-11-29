@@ -2,8 +2,12 @@
 
 import { useState, type FormEvent } from "react";
 import Button from "../../components/button";
+import { Card } from "../../components/card";
+import Field from "../../components/field";
+import { Input, Textarea } from "../../components/input";
+import { StatusText } from "../../components/status";
 import { createExperience, submitExperienceRevision } from "../../lib/api/content";
-import { AdminPanel, describeError, ErrorText, inputClass, textareaClass } from "../admin-ui";
+import { describeError, ErrorText } from "../admin-ui";
 
 export default function ArticleSubmissionForm({
     onClose,
@@ -81,80 +85,61 @@ export default function ArticleSubmissionForm({
     const draftSaved = Boolean(draftRevisionID);
 
     return (
-        <AdminPanel>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                    <h2 className="font-serif text-2xl text-ink">新增心得文章</h2>
-                    <p className="mt-2 max-w-3xl font-sans text-sm leading-6 text-copy-muted">
-                        送出後會進入待審核清單。文章經管理員確認上架後，才會出現在公開的心得文章區。
-                    </p>
-                </div>
-                <Button
-                    type="button"
-                    variant="secondary"
-                    className="h-10 px-4 font-sans text-sm"
-                    onClick={onClose}
-                >
+        <Card
+            title="新增心得文章"
+            description="送出後會進入待審核清單。文章經管理員確認上架後，才會出現在公開的心得文章區。"
+            actions={
+                <Button type="button" variant="secondary" size="sm" onClick={onClose}>
                     關閉
                 </Button>
-            </div>
-
-            <form className="mt-5 flex flex-col gap-4" onSubmit={handleSubmit}>
-                <label className="flex flex-col gap-2 font-sans text-sm text-ink">
-                    文章標題 <span className="text-red-700">必填</span>
-                    <input
-                        className={inputClass}
+            }
+        >
+            <form className="mt-5 flex flex-col gap-5" onSubmit={handleSubmit}>
+                <Field label="文章標題" required={!draftSaved}>
+                    <Input
+                        compact
                         value={title}
                         onChange={(event) => setTitle(event.target.value)}
                         disabled={saving || draftSaved}
                         maxLength={300}
-                        required={!draftSaved}
                     />
-                </label>
+                </Field>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="flex flex-col gap-2 font-sans text-sm text-ink">
-                        作者身分（選填）
-                        <input
-                            className={inputClass}
+                <div className="grid gap-5 sm:grid-cols-2">
+                    <Field label="作者身分（選填）">
+                        <Input
+                            compact
                             value={authorType}
                             onChange={(event) => setAuthorType(event.target.value)}
                             placeholder="例如：特殊選才申請者"
                             disabled={saving || draftSaved}
                         />
-                    </label>
-                    <label className="flex flex-col gap-2 font-sans text-sm text-ink">
-                        申請結果（選填）
-                        <input
-                            className={inputClass}
+                    </Field>
+                    <Field label="申請結果（選填）">
+                        <Input
+                            compact
                             value={admissionOutcome}
                             onChange={(event) => setAdmissionOutcome(event.target.value)}
                             placeholder="例如：錄取○○大學"
                             disabled={saving || draftSaved}
                         />
-                    </label>
+                    </Field>
                 </div>
 
-                <label className="flex flex-col gap-2 font-sans text-sm text-ink">
-                    文章內容 <span className="text-red-700">必填</span>
-                    <textarea
-                        className={`${textareaClass} min-h-72`}
+                <Field label="文章內容" required={!draftSaved}>
+                    <Textarea
+                        className="min-h-72 text-sm"
                         value={body}
                         onChange={(event) => setBody(event.target.value)}
                         disabled={saving || draftSaved}
-                        required={!draftSaved}
                     />
-                </label>
+                </Field>
 
                 {error ? <ErrorText>{error}</ErrorText> : null}
-                {notice ? (
-                    <p className="font-sans text-sm leading-6 text-copy-muted" role="status">
-                        {notice}
-                    </p>
-                ) : null}
+                <StatusText>{notice}</StatusText>
 
-                <div className="flex flex-wrap gap-2">
-                    <Button type="submit" className="h-10 px-4 font-sans text-sm" disabled={saving}>
+                <div className="flex flex-wrap gap-3">
+                    <Button type="submit" size="sm" disabled={saving}>
                         {saving
                             ? draftSaved
                                 ? "送審中…"
@@ -167,7 +152,7 @@ export default function ArticleSubmissionForm({
                         <Button
                             type="button"
                             variant="secondary"
-                            className="h-10 px-4 font-sans text-sm"
+                            size="sm"
                             onClick={onDraftCreated}
                         >
                             前往草稿清單
@@ -175,6 +160,6 @@ export default function ArticleSubmissionForm({
                     ) : null}
                 </div>
             </form>
-        </AdminPanel>
+        </Card>
     );
 }

@@ -8,9 +8,10 @@ import { twMerge } from "tailwind-merge";
 import Button from "../components/button";
 import { Card } from "../components/card";
 import { Input, Textarea } from "../components/input";
+import Notice from "../components/notice";
 import { EmptyState, ErrorText, LoadingState } from "../components/status";
 import { describeError } from "../lib/describe-error";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, formatNumericDate } from "../lib/format";
 import { useCurrentAccount } from "../lib/current-account";
 import { loginHref } from "../lib/routes";
 import { useAction } from "../lib/use-resource";
@@ -126,31 +127,38 @@ function ThreadList({
 
     return (
         <div className="flex flex-col gap-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                    <h1 className="font-serif text-hero-subtitle text-ink">討論區</h1>
-                    <p className="mt-2 font-sans text-copy-muted">
+            <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div className="min-w-0">
+                    <h1 className="font-serif text-4xl tracking-[-0.04em] text-ink sm:text-5xl">
+                        討論區
+                    </h1>
+                    <p className="mt-2 font-sans text-base text-copy-muted">
                         全站公開的討論空間，所有人都能瀏覽；完成身分驗證後才能發文與回覆。
                     </p>
                 </div>
                 {canPost ? (
-                    <Button className="h-11 px-5 text-base" onClick={() => setShowForm((v) => !v)}>
+                    <Button
+                        size="base"
+                        variant={showForm ? "secondary" : "primary"}
+                        className="shrink-0 self-start whitespace-nowrap sm:self-auto"
+                        onClick={() => setShowForm((v) => !v)}
+                    >
                         {showForm ? "取消" : "發起討論"}
                     </Button>
                 ) : null}
-            </div>
+            </header>
 
             {account && !canPost ? (
-                <p className="font-sans text-sm text-copy-muted">
-                    你的帳號尚未完成身份驗證，暫時無法發文或回覆，僅能瀏覽。
-                </p>
+                <Notice tone="warning">
+                    你的帳號尚未完成身分驗證，暫時無法發文或回覆，僅能瀏覽。
+                </Notice>
             ) : null}
 
             <ErrorText>{error ?? actionError}</ErrorText>
 
             {showForm ? (
                 <Card>
-                    <form className="flex flex-col gap-4" onSubmit={handleCreate}>
+                    <form className="flex flex-col gap-5" onSubmit={handleCreate}>
                         <Input
                             aria-label="標題"
                             placeholder="標題"
@@ -166,7 +174,12 @@ function ThreadList({
                             value={form.body}
                             onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
                         />
-                        <Button type="submit" disabled={submitting} className="w-fit px-6">
+                        <Button
+                            type="submit"
+                            size="base"
+                            disabled={submitting}
+                            className="self-end"
+                        >
                             {submitting ? "送出中…" : "送出討論"}
                         </Button>
                     </form>
@@ -178,27 +191,33 @@ function ThreadList({
             ) : threads.length === 0 ? (
                 <EmptyState title="這裡還沒有討論串，當第一個發文的人吧！" />
             ) : (
-                <div className="flex flex-col gap-3">
+                <ul className="divide-y divide-ink/10 overflow-hidden rounded-[var(--radius-panel)] border border-ink/10 bg-surface">
                     {threads.map((thread) => (
-                        <button
-                            key={thread.id}
-                            type="button"
-                            onClick={() => onOpenThread(thread)}
-                            className="flex items-center justify-between gap-4 rounded-[var(--radius-small)] border border-ink/10 bg-surface px-5 py-4 text-left transition-colors hover:bg-ink/5"
-                        >
-                            <span className="flex items-center gap-3 font-sans text-ink">
+                        <li key={thread.id}>
+                            <button
+                                type="button"
+                                onClick={() => onOpenThread(thread)}
+                                className="flex w-full cursor-pointer items-start gap-3 px-5 py-4 text-left focus-ring transition-colors hover:bg-ink/5 sm:px-7"
+                            >
                                 <MessageCircle
                                     aria-hidden
-                                    className="h-5 w-5 shrink-0 text-ink/40"
+                                    className="mt-0.5 size-5 shrink-0 text-copy-muted"
                                 />
-                                {thread.title}
-                            </span>
-                            <span className="shrink-0 font-sans text-xs text-copy-muted">
-                                {formatDateTime(thread.updated_at)}
-                            </span>
-                        </button>
+                                <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                                    <span className="min-w-0 font-sans text-base font-medium break-words text-ink">
+                                        {thread.title}
+                                    </span>
+                                    <time
+                                        dateTime={thread.updated_at}
+                                        className="shrink-0 font-sans text-sm text-copy-muted"
+                                    >
+                                        最後更新：{formatNumericDate(thread.updated_at)}
+                                    </time>
+                                </span>
+                            </button>
+                        </li>
                     ))}
-                </div>
+                </ul>
             )}
         </div>
     );
@@ -262,12 +281,14 @@ function PostList({
             <button
                 type="button"
                 onClick={onBack}
-                className="flex w-fit items-center gap-2 font-sans text-sm text-copy-muted hover:text-ink"
+                className="flex w-fit cursor-pointer items-center gap-2 font-sans text-sm text-copy-muted focus-ring hover:text-ink"
             >
-                <ArrowLeft aria-hidden className="h-4 w-4" />
+                <ArrowLeft aria-hidden className="size-4" />
                 回到討論串列表
             </button>
-            <h1 className="font-serif text-hero-subtitle text-ink">{thread.title}</h1>
+            <h1 className="font-sans text-3xl leading-tight font-medium break-words text-ink sm:text-4xl">
+                {thread.title}
+            </h1>
 
             <ErrorText>{error ?? actionError}</ErrorText>
 
@@ -277,10 +298,15 @@ function PostList({
                 <div className="flex flex-col gap-3">
                     {posts.map((post) => (
                         <Card key={post.id}>
-                            <p className="font-sans whitespace-pre-wrap text-ink">{post.body}</p>
-                            <p className="mt-3 font-sans text-xs text-copy-muted">
-                                {formatDateTime(post.created_at)}
+                            <p className="font-sans text-base break-words whitespace-pre-wrap text-ink">
+                                {post.body}
                             </p>
+                            <time
+                                dateTime={post.created_at}
+                                className="mt-3 block font-sans text-sm text-copy-muted"
+                            >
+                                {formatDateTime(post.created_at)}
+                            </time>
                             <div className="mt-4 flex flex-wrap gap-2">
                                 {reactionOptions
                                     .filter(
@@ -311,8 +337,8 @@ function PostList({
                                                 className={twMerge(
                                                     "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-sans text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60",
                                                     reaction?.mine
-                                                        ? "border-ink/30 bg-accent-yellow/70 text-ink"
-                                                        : "border-ink/10 bg-surface text-ink/70 hover:bg-ink/5"
+                                                        ? "border-accent-yellow-deep bg-accent-yellow-light text-ink"
+                                                        : "border-ink/10 bg-surface text-copy-muted hover:bg-ink/5"
                                                 )}
                                             >
                                                 <span aria-hidden>{emoji}</span>
@@ -336,14 +362,17 @@ function PostList({
                         value={reply}
                         onChange={(e) => setReply(e.target.value)}
                     />
-                    <Button type="submit" disabled={pending === "reply"} className="w-fit px-6">
+                    <Button
+                        type="submit"
+                        size="base"
+                        disabled={pending === "reply"}
+                        className="self-end"
+                    >
                         {pending === "reply" ? "送出中…" : "回覆"}
                     </Button>
                 </form>
             ) : account ? (
-                <p className="font-sans text-sm text-copy-muted">
-                    你的帳號尚未完成身份驗證，暫時無法回覆討論。
-                </p>
+                <Notice tone="warning">你的帳號尚未完成身分驗證，暫時無法回覆討論。</Notice>
             ) : (
                 <p className="font-sans text-sm text-copy-muted">
                     <Link href={loginHref(pathname)} className="underline">

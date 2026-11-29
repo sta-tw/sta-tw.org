@@ -32,7 +32,7 @@ export default function JoinDiscordSection() {
                     加入 Discord 社群
                 </h2>
 
-                <article className="overflow-hidden rounded-[var(--radius-panel)] border border-black/10 bg-white">
+                <article className="overflow-hidden rounded-[var(--radius-panel)] border border-ink/10 bg-surface">
                     <div className="grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[224px_minmax(0,1fr)]">
                         <div
                             aria-hidden
@@ -49,11 +49,12 @@ export default function JoinDiscordSection() {
 
                         <div className="flex min-w-0 flex-col justify-center gap-4 px-5 py-6 sm:px-7 sm:py-8 lg:px-8 lg:py-9">
                             <div className="flex flex-col gap-3">
-                                <h3 className="font-serif text-[26px] leading-tight text-balance text-ink sm:text-[32px] lg:text-[40px]">
+                                <h3 className="font-serif text-2xl leading-tight text-balance text-ink sm:text-3xl lg:text-4xl">
                                     加入 116 特選 Discord 群
                                 </h3>
                                 <p className="max-w-3xl font-sans text-base leading-relaxed font-medium text-copy-muted sm:text-lg">
-                                    和 {memberCount}+ 位志同道合的人一起聊天、討論
+                                    和 {memberCount.toLocaleString("zh-TW")}+
+                                    位志同道合的人一起聊天、討論
                                 </p>
                             </div>
 

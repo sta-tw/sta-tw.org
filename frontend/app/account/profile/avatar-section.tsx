@@ -84,7 +84,7 @@ function AvatarEditor({ profile }: { profile: Profile }) {
                 />
                 <span
                     aria-hidden
-                    className="absolute right-1 bottom-1 inline-flex size-9 items-center justify-center rounded-full border border-ink/10 bg-surface text-ink shadow-[var(--shadow-card)]"
+                    className="absolute right-1 bottom-1 inline-flex size-9 items-center justify-center rounded-full border border-ink/10 bg-surface text-ink"
                 >
                     <Camera className="size-5" />
                 </span>

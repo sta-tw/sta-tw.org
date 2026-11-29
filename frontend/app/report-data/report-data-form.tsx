@@ -9,6 +9,8 @@ import Field, { FieldGroup } from "../components/field";
 import FileUpload from "../components/file-upload";
 import IconButton from "../components/icon-button";
 import { Input } from "../components/input";
+import Notice from "../components/notice";
+import RadioGroup from "../components/radio-group";
 import Select from "../components/select";
 import TurnstileWidget from "../components/turnstile-widget";
 import {
@@ -31,6 +33,11 @@ type ProgramCountRow = {
     programName: string;
     peopleCount: string;
 };
+
+const dataInputModes: { value: "manual" | "upload"; label: string }[] = [
+    { value: "manual", label: "手動填寫科系與人數" },
+    { value: "upload", label: "上傳資料檔" }
+];
 
 const categories: { value: ContributionCategory; label: string }[] = [
     {
@@ -221,9 +228,15 @@ export default function ReportDataForm() {
     if (submitted) {
         return (
             <main className="flex flex-1 border-y border-ink/10 bg-background px-5 py-10 sm:px-6 sm:py-14">
-                <section className="mx-auto w-full max-w-4xl self-start border-l-4 border-l-accent-green-strong px-5 py-5 sm:px-7 sm:py-6">
-                    <h1 className="font-serif text-2xl text-ink sm:text-3xl">資料已送出</h1>
-                    <p className="mt-2 font-sans leading-7 text-copy-muted">
+                <Notice
+                    tone="success"
+                    role="status"
+                    className="mx-auto w-full max-w-4xl self-start p-5 sm:p-7"
+                >
+                    <h1 className="font-sans text-2xl font-medium text-ink sm:text-3xl">
+                        資料已送出
+                    </h1>
+                    <p className="mt-2 font-sans text-base leading-7 text-ink">
                         感謝你協助提供特殊選才資料。聯絡信箱將用於身分驗證與後續追蹤，不會公開。
                     </p>
                     <p className="mt-2 font-sans text-sm leading-6 text-copy-muted">
@@ -247,7 +260,7 @@ export default function ReportDataForm() {
                     >
                         回到首頁
                     </Link>
-                </section>
+                </Notice>
             </main>
         );
     }
@@ -273,14 +286,8 @@ export default function ReportDataForm() {
                 </header>
 
                 <div>
-                    <section
-                        className="mb-6 border-l-2 border-l-accent-yellow-strong bg-accent-yellow-light/15 px-4 py-3"
-                        aria-labelledby="contribution-help"
-                    >
-                        <p
-                            id="contribution-help"
-                            className="font-sans text-sm leading-6 text-ink/80"
-                        >
+                    <Notice tone="warning" className="mb-6">
+                        <p id="contribution-help">
                             避免重複回報，請先
                             <Link
                                 href="/report-data/records"
@@ -288,9 +295,9 @@ export default function ReportDataForm() {
                             >
                                 查看資料清單
                             </Link>
-                            。 每次回報一間學校；人數資料可手動填寫或上傳檔案，擇一即可。
+                            。每次回報一間學校；人數資料可手動填寫或上傳檔案，擇一即可。
                         </p>
-                    </section>
+                    </Notice>
                     <form
                         onSubmit={handleSubmit}
                         className="divide-y divide-ink/10 border-y border-ink/15"
@@ -318,87 +325,38 @@ export default function ReportDataForm() {
                         </section>
 
                         <section className="px-4 py-5 sm:px-6 sm:py-6">
-                            <FieldGroup
-                                label="資料類別"
-                                required
-                                className="block"
-                                legendClassName="mb-0 font-bold sm:text-lg"
-                            >
-                                <div className="mt-3 divide-y divide-ink/10 border-y border-ink/10">
-                                    {categories.map((option) => (
-                                        <label
-                                            key={option.value}
-                                            className={
-                                                "flex min-w-0 cursor-pointer items-center gap-3 border-l-4 px-3 py-3 transition-colors " +
-                                                (category === option.value
-                                                    ? "border-l-accent-green-strong bg-accent-green/20"
-                                                    : "border-l-transparent hover:bg-accent-green/10")
-                                            }
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="category_choice"
-                                                value={option.value}
-                                                checked={category === option.value}
-                                                onChange={() => {
-                                                    setCategory(option.value);
-                                                    setBrochureFile(null);
-                                                    setUploadedFiles([]);
-                                                    setEvidenceFiles([]);
-                                                }}
-                                                className="mt-1 size-4 shrink-0 accent-ink"
-                                            />
-                                            <span className="min-w-0 flex-1 font-sans font-bold text-ink">
-                                                {option.label}
-                                            </span>
-                                        </label>
-                                    ))}
-                                </div>
+                            <FieldGroup label="資料類別" required>
+                                <RadioGroup
+                                    name="category_choice"
+                                    options={categories}
+                                    value={category}
+                                    onValueChange={(value) => {
+                                        setCategory(value as ContributionCategory);
+                                        setBrochureFile(null);
+                                        setUploadedFiles([]);
+                                        setEvidenceFiles([]);
+                                    }}
+                                />
                             </FieldGroup>
                         </section>
 
                         {isCountContribution ? (
                             <section className="grid gap-5 px-4 py-5 sm:px-6 sm:py-6">
-                                <FieldGroup
-                                    label="資料提供方式"
-                                    required
-                                    className="block"
-                                    legendClassName="mb-0 font-bold sm:text-lg"
-                                >
-                                    <div className="mt-3 divide-y divide-ink/10 border-y border-ink/10">
-                                        <label
-                                            className={`flex cursor-pointer items-center gap-3 border-l-4 px-3 py-3 font-sans text-sm font-bold text-ink transition-colors ${dataInputMode === "manual" ? "border-l-accent-green-strong bg-accent-green/20" : "border-l-transparent hover:bg-accent-green/10"}`}
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="data_input_mode"
-                                                value="manual"
-                                                checked={dataInputMode === "manual"}
-                                                onChange={() => setDataInputMode("manual")}
-                                                className="size-4 accent-ink"
-                                            />
-                                            手動填寫科系與人數
-                                        </label>
-                                        <label
-                                            className={`flex cursor-pointer items-center gap-3 border-l-4 px-3 py-3 font-sans text-sm font-bold text-ink transition-colors ${dataInputMode === "upload" ? "border-l-accent-green-strong bg-accent-green/20" : "border-l-transparent hover:bg-accent-green/10"}`}
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="data_input_mode"
-                                                value="upload"
-                                                checked={dataInputMode === "upload"}
-                                                onChange={() => setDataInputMode("upload")}
-                                                className="size-4 accent-ink"
-                                            />
-                                            上傳資料檔
-                                        </label>
-                                    </div>
+                                <FieldGroup label="資料提供方式" required>
+                                    <RadioGroup
+                                        name="data_input_mode"
+                                        options={dataInputModes}
+                                        value={dataInputMode}
+                                        onValueChange={(value) =>
+                                            setDataInputMode(value as "manual" | "upload")
+                                        }
+                                    />
                                     {dataInputMode === "manual" ? (
                                         <>
-                                            <p className="mt-3 font-sans text-sm leading-6 text-copy-muted">
+                                            <p className="font-sans text-sm leading-6 text-copy-muted">
                                                 科系名稱請填「系」前的文字，人數請填整數。
                                             </p>
-                                            <div className="mt-3 grid gap-2">
+                                            <div className="grid gap-2">
                                                 {programRows.map((row, index) => (
                                                     <div
                                                         key={row.id}
@@ -497,7 +455,7 @@ export default function ReportDataForm() {
                                                 onClick={addProgramRow}
                                                 disabled={programRows.length >= maxContributionRows}
                                                 size="sm"
-                                                className="mt-3 gap-2"
+                                                className="gap-2 self-start"
                                             >
                                                 <Plus aria-hidden className="size-4" />
                                                 新增
@@ -511,7 +469,7 @@ export default function ReportDataForm() {
                                         />
                                     )}
                                 </FieldGroup>
-                                <FieldGroup label="佐證資料" required className="mt-6 block">
+                                <FieldGroup label="佐證資料" required>
                                     <p className="font-sans text-sm leading-6 text-copy-muted">
                                         請提供能支持人數回報的檔案，例如學校公告、榜單或官方統計資料。資料檔與佐證檔合計最多
                                         5 個，每個檔案上限 10 MB。
@@ -592,12 +550,9 @@ export default function ReportDataForm() {
                             </label>
 
                             {notice ? (
-                                <p
-                                    role="alert"
-                                    className="border-l-2 border-danger bg-danger/5 px-3 py-2.5 font-sans text-sm text-danger"
-                                >
+                                <Notice tone="danger" role="alert">
                                     {notice}
-                                </p>
+                                </Notice>
                             ) : null}
 
                             <TurnstileWidget
@@ -661,7 +616,7 @@ function MultiFileInput({
     inputLabel: string;
 }) {
     return (
-        <div className="mt-3">
+        <div>
             <FileUpload
                 multiple
                 accept=".pdf,.csv,.tsv,.txt,.json,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp"

@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from "react";
 import Button from "../../components/button";
+import Field from "../../components/field";
+import { Input } from "../../components/input";
+import { StatusText } from "../../components/status";
 import {
     getAdmissionsDisplayLatestYear,
     setAdmissionsDisplayLatestYear
 } from "../../lib/api/admin";
 import { useAdmin } from "../admin-context";
-import { AdminPanel, describeError, ErrorText, inputClass } from "../admin-ui";
+import { AdminPanel, describeError, ErrorText } from "../admin-ui";
 
 export default function DisplayLatestYearControl() {
     const { mfaCode } = useAdmin();
@@ -58,7 +61,9 @@ export default function DisplayLatestYearControl() {
                     detail: response.data.academic_year
                 })
             );
-            setNotice(`簡章搜尋已切換為顯示 ${response.data.academic_year} 學年度資料；早於此年度且已上架的招生資料會列入歷屆。`);
+            setNotice(
+                `簡章搜尋已切換為顯示 ${response.data.academic_year} 學年度資料；早於此年度且已上架的招生資料會列入歷屆。`
+            );
         } catch (cause) {
             setError(describeError(cause));
         } finally {
@@ -67,41 +72,61 @@ export default function DisplayLatestYearControl() {
     }
 
     return (
-        <AdminPanel>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                <div className="max-w-3xl">
-                    <h2 className="font-serif text-xl text-ink">簡章搜尋顯示最新年度資料</h2>
+        <AdminPanel className="sm:p-7">
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+                <div className="max-w-3xl min-w-0">
+                    <h2 className="font-sans text-xl font-medium text-ink sm:text-2xl">
+                        簡章搜尋顯示最新年度資料
+                    </h2>
                     <p className="mt-1 font-sans text-sm leading-6 text-copy-muted">
                         搜尋會優先顯示此年度已上架的校系資料；尚未有資料時會沿用最近一筆較舊年度已上架資料。後台可先建立各學年度資料；前台歷屆清單只列出早於目前設定年度且已上架的資料，當年度資料要等切換到下一年度後才會列入歷屆。
                     </p>
                 </div>
-                <form onSubmit={save} className="flex flex-wrap items-end gap-3">
-                    <label className="flex flex-col gap-1 font-sans text-xs font-semibold text-copy-muted">
-                        顯示年度
-                        <input
-                            className={inputClass}
+                <form
+                    onSubmit={save}
+                    className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end lg:shrink-0"
+                >
+                    <Field label="顯示年度" className="sm:w-40">
+                        <Input
+                            compact
                             inputMode="numeric"
                             maxLength={3}
-                            placeholder={loading ? "讀取中" : "例如 117"}
+                            placeholder={loading ? "讀取中" : "例如：117"}
                             value={academicYear}
-                            onChange={(event) => setAcademicYear(event.target.value.replace(/\D/g, ""))}
-                            aria-label="簡章搜尋顯示最新年度"
+                            onChange={(event) =>
+                                setAcademicYear(event.target.value.replace(/\D/g, ""))
+                            }
                             disabled={loading || saving}
                         />
-                    </label>
-                    <Button type="submit" className="h-10 px-4 text-sm" disabled={loading || saving}>
+                    </Field>
+                    <Button
+                        type="submit"
+                        size="sm"
+                        className="whitespace-nowrap"
+                        disabled={loading || saving}
+                    >
                         {saving ? "切換中…" : "切換年度"}
                     </Button>
                 </form>
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-sans text-xs text-copy-muted">
+            <div className="mt-4 flex flex-col gap-1 font-sans text-sm text-copy-muted">
                 <span>
                     目前設定：{loading ? "讀取中…" : savedYear ? `${savedYear} 學年度` : "尚無資料"}
                 </span>
-                <span>各年度資料可先在後台建檔；前台只會將早於目前設定年度且已上架的資料列為歷屆。</span>
+                <span>
+                    各年度資料可先在後台建檔；前台只會將早於目前設定年度且已上架的資料列為歷屆。
+                </span>
             </div>
-            {error ? <div className="mt-3"><ErrorText>{error}</ErrorText></div> : null}
-            {notice ? <p role="status" className="mt-3 font-sans text-sm text-green-700">{notice}</p> : null}
+            {error ? (
+                <div className="mt-3">
+                    <ErrorText>{error}</ErrorText>
+                </div>
+            ) : null}
+            {notice ? (
+                <div className="mt-3">
+                    <StatusText tone="success">{notice}</StatusText>
+                </div>
+            ) : null}
         </AdminPanel>
     );
 }

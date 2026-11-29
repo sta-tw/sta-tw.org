@@ -7,11 +7,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { twMerge } from "tailwind-merge";
 import { ArrowLeft, ChevronDown, Loader2, Lock, LogOut, ShieldAlert } from "lucide-react";
 import Button from "../components/button";
+import { Input } from "../components/input";
 import { getCurrentAccount, logout, verifyAdminMfa } from "../lib/api/auth";
 import { ApiError, type Account } from "../lib/api/types";
 import { publicPath } from "../lib/public-path";
 import { AdminContextProvider } from "./admin-context";
-import { ErrorText, inputClass } from "./admin-ui";
+import { ErrorText } from "./admin-ui";
 
 type Scope = "full" | "admissions";
 
@@ -125,7 +126,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     if (status.name === "checking") {
         return (
             <CenteredMessage
-                icon={<Loader2 aria-hidden className="h-8 w-8 animate-spin text-ink/40" />}
+                icon={<Loader2 aria-hidden className="size-8 animate-spin text-ink/40" />}
             >
                 確認管理員權限中…
             </CenteredMessage>
@@ -134,12 +135,12 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
     if (status.name === "signed-out") {
         return (
-            <CenteredMessage icon={<ShieldAlert aria-hidden className="h-10 w-10 text-ink/40" />}>
-                <p className="font-serif text-2xl text-ink">請先登入</p>
+            <CenteredMessage icon={<ShieldAlert aria-hidden className="size-10 text-ink/40" />}>
+                <p className="font-sans text-2xl font-medium text-ink">請先登入</p>
                 <p className="mt-2 font-sans text-copy-muted">
                     管理後台需要以管理員帳號登入才能使用。
                 </p>
-                <Button asChild className="mt-6">
+                <Button asChild size="base" className="mt-6">
                     <Link href="/login">前往登入</Link>
                 </Button>
             </CenteredMessage>
@@ -148,10 +149,10 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
     if (status.name === "forbidden") {
         return (
-            <CenteredMessage icon={<ShieldAlert aria-hidden className="h-10 w-10 text-ink/40" />}>
-                <p className="font-serif text-2xl text-ink">沒有管理員權限</p>
+            <CenteredMessage icon={<ShieldAlert aria-hidden className="size-10 text-ink/40" />}>
+                <p className="font-sans text-2xl font-medium text-ink">沒有管理員權限</p>
                 <p className="mt-2 font-sans text-copy-muted">這個帳號沒有管理後台的存取權限。</p>
-                <Button asChild variant="secondary" className="mt-6">
+                <Button asChild variant="secondary" size="base" className="mt-6">
                     <Link href="/">回到首頁</Link>
                 </Button>
             </CenteredMessage>
@@ -160,8 +161,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
     if (status.name === "rate-limited") {
         return (
-            <CenteredMessage icon={<Lock aria-hidden className="h-10 w-10 text-ink/40" />}>
-                <p className="font-serif text-2xl text-ink">驗證嘗試次數過多</p>
+            <CenteredMessage icon={<Lock aria-hidden className="size-10 text-ink/40" />}>
+                <p className="font-sans text-2xl font-medium text-ink">驗證嘗試次數過多</p>
                 <p className="mt-2 font-sans text-copy-muted">
                     管理員雙重驗證錯誤次數過多，帳號已暫時鎖定。請稍後再試。
                 </p>
@@ -171,10 +172,10 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
     if (status.name === "error") {
         return (
-            <CenteredMessage icon={<ShieldAlert aria-hidden className="h-10 w-10 text-ink/40" />}>
-                <p className="font-serif text-2xl text-ink">發生錯誤</p>
+            <CenteredMessage icon={<ShieldAlert aria-hidden className="size-10 text-ink/40" />}>
+                <p className="font-sans text-2xl font-medium text-ink">發生錯誤</p>
                 <p className="mt-2 font-sans text-copy-muted">{status.message}</p>
-                <Button className="mt-6" onClick={() => void probe()}>
+                <Button size="base" className="mt-6" onClick={() => void probe()}>
                     重新整理
                 </Button>
             </CenteredMessage>
@@ -183,14 +184,15 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
     if (status.name === "mfa-required") {
         return (
-            <CenteredMessage icon={<Lock aria-hidden className="h-10 w-10 text-ink/40" />}>
-                <p className="font-serif text-2xl text-ink">需要雙重驗證</p>
+            <CenteredMessage icon={<Lock aria-hidden className="size-10 text-ink/40" />}>
+                <p className="font-sans text-2xl font-medium text-ink">需要雙重驗證</p>
                 <p className="mt-2 font-sans text-copy-muted">
                     請輸入驗證器 App 上的 6 位數代碼，驗證通過後短時間內不需要再次輸入。
                 </p>
                 <form onSubmit={handleMfaSubmit} className="mt-6 flex flex-col items-center gap-3">
-                    <input
-                        className={`${inputClass} w-40 py-3 text-center text-lg tracking-[0.3em]`}
+                    <Input
+                        aria-label="驗證碼"
+                        className="w-40 text-center text-lg tracking-[0.3em]"
                         inputMode="numeric"
                         pattern="[0-9]{6}"
                         maxLength={6}
@@ -200,7 +202,11 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                         required
                     />
                     {mfaError ? <ErrorText>{mfaError}</ErrorText> : null}
-                    <Button type="submit" disabled={mfaSubmitting || mfaInput.length !== 6}>
+                    <Button
+                        type="submit"
+                        size="base"
+                        disabled={mfaSubmitting || mfaInput.length !== 6}
+                    >
                         {mfaSubmitting ? "驗證中…" : "驗證"}
                     </Button>
                 </form>
@@ -236,23 +242,22 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                         <div className="flex shrink-0 items-center gap-2 sm:gap-4">
                             <Link
                                 href="/"
-                                className="flex items-center gap-1 font-sans text-sm text-ink/60 transition-colors hover:text-ink sm:gap-1.5"
+                                className="flex items-center gap-1 font-sans text-sm text-copy-muted transition-colors hover:text-ink sm:gap-1.5"
                             >
                                 <ArrowLeft aria-hidden className="size-4" />
                                 <span className="hidden sm:inline">回到前台</span>
                                 <span className="sm:hidden">前台</span>
                             </Link>
-                            <span className="hidden max-w-32 truncate border-l border-ink/15 pl-4 font-sans text-sm text-ink/60 xl:inline">
+                            <span className="hidden max-w-32 truncate border-l border-ink/15 pl-4 font-sans text-sm text-copy-muted xl:inline">
                                 {status.account.username}
                             </span>
                             <button
                                 type="button"
                                 onClick={handleLogout}
                                 aria-label="登出"
-                                className="rounded-[var(--radius-small)] p-1.5 text-ink/60 transition-colors hover:bg-ink/5 hover:text-ink"
+                                className="rounded-[var(--radius-small)] p-1.5 text-copy-muted focus-ring transition-colors hover:bg-ink/5 hover:text-ink"
                             >
                                 <LogOut aria-hidden className="size-4" />
-                                <span className="sr-only">登出</span>
                             </button>
                         </div>
                     </div>
@@ -270,8 +275,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                                 className={twMerge(
                                     "shrink-0 border-b-2 border-transparent pb-1 font-sans text-sm transition-colors sm:text-base",
                                     isNavItemActive(pathname, item.href)
-                                        ? "border-[#f6bd42] text-ink"
-                                        : "text-ink/60 hover:text-ink"
+                                        ? "border-accent-yellow-deep text-ink"
+                                        : "text-copy-muted hover:text-ink"
                                 )}
                             >
                                 {item.label}
@@ -283,8 +288,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                                     className={twMerge(
                                         "flex cursor-pointer list-none items-center gap-1 border-b-2 border-transparent pb-1 font-sans text-sm transition-colors marker:hidden sm:text-base [&::-webkit-details-marker]:hidden",
                                         hasActiveSecondaryItem
-                                            ? "border-[#f6bd42] text-ink"
-                                            : "text-ink/60 hover:text-ink"
+                                            ? "border-accent-yellow-deep text-ink"
+                                            : "text-copy-muted hover:text-ink"
                                     )}
                                 >
                                     更多
@@ -293,7 +298,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                                         className="size-4 transition-transform group-open:rotate-180"
                                     />
                                 </summary>
-                                <div className="absolute top-full left-0 z-50 mt-2 grid min-w-44 gap-1 rounded-[var(--radius-small)] border border-ink/10 bg-surface p-2 shadow-lg">
+                                <div className="absolute top-full left-0 z-50 mt-2 grid min-w-44 gap-1 rounded-[var(--radius-small)] border border-ink/10 bg-surface p-2 shadow-[var(--shadow-card)]">
                                     {secondaryFullNavItems.map((item) => (
                                         <Link
                                             key={item.href}
@@ -306,8 +311,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                                             className={twMerge(
                                                 "rounded-[var(--radius-small)] px-3 py-2 font-sans text-sm transition-colors",
                                                 isNavItemActive(pathname, item.href)
-                                                    ? "bg-ink/5 font-semibold text-ink"
-                                                    : "text-ink/70 hover:bg-ink/5 hover:text-ink"
+                                                    ? "bg-accent-yellow-light font-medium text-ink"
+                                                    : "text-copy-muted hover:bg-ink/5 hover:text-ink"
                                             )}
                                         >
                                             {item.label}

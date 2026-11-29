@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Search } from "lucide-react";
 import Button from "../../../components/button";
+import Field from "../../../components/field";
+import { Input } from "../../../components/input";
+import Select from "../../../components/select";
+import { StatusBadge, StatusText, type BadgeTone } from "../../../components/status";
 import {
     listAdminProgramLinkReviews,
     publishAdminProgramLinkDraft,
@@ -13,14 +17,12 @@ import {
 } from "../../../lib/api/admissions";
 import { useAdmin } from "../../admin-context";
 import {
-    AdminDialog,
+    AdminPageHeader,
     AdminPanel,
-    badgePillClass,
-    badgeToneClasses,
+    ConfirmDialog,
     describeError,
     EmptyState,
     ErrorText,
-    inputClass,
     LoadingState
 } from "../../admin-ui";
 
@@ -36,6 +38,13 @@ const statusLabels: Record<AdminProgramLinkReview["status"] | "all", string> = {
     rejected: "已退回",
     all: "全部校系"
 };
+
+const statusFilterOptions = [
+    { value: "all", label: "全部校系" },
+    { value: "draft", label: "待上架" },
+    { value: "published", label: "已上架" },
+    { value: "unpublished", label: "已下架" }
+];
 
 const linkFields = [
     {
@@ -295,77 +304,64 @@ export default function ProgramLinksView() {
     );
 
     return (
-        <div className="space-y-6">
-            <header className="flex flex-col gap-4 border-b border-ink/15 pb-5 sm:flex-row sm:items-end sm:justify-between">
-                <div className="min-w-0">
-                    <p className="font-sans text-sm font-semibold text-copy-muted">招生資料管理</p>
-                    <h1 className="mt-1 font-serif text-3xl text-ink">校系網站連結</h1>
-                    <p className="mt-2 max-w-3xl font-sans text-sm leading-6 text-copy-muted">
-                        依學校整理科系；三種連結會自動儲存，確認後再上架至「關於學系」。
-                    </p>
-                </div>
+        <AdminPageHeader
+            group="招生資料"
+            title="校系網站連結"
+            description="依學校整理科系；三種連結會自動儲存，確認後再上架至「關於學系」。"
+            actions={
                 <Button
                     type="button"
                     variant="secondary"
-                    className="h-10 shrink-0 gap-2 px-4 text-sm"
+                    size="sm"
+                    className="gap-2 whitespace-nowrap"
                     disabled={exporting || loading}
                     onClick={() => void exportMissingLinks()}
                 >
-                    <Download aria-hidden className="h-4 w-4" />
+                    <Download aria-hidden className="size-4" />
                     {exporting ? "匯出中…" : "匯出缺漏連結 CSV"}
                 </Button>
-            </header>
-
-            <AdminPanel>
+            }
+        >
+            <AdminPanel className="sm:p-7">
                 <form
-                    className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,auto)_auto] sm:items-end"
+                    className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto] sm:items-end"
                     onSubmit={(event) => {
                         event.preventDefault();
                         setOffset(0);
                         setSearch(searchInput.trim());
                     }}
                 >
-                    <label className="flex flex-1 flex-col gap-1 font-sans text-xs font-semibold text-copy-muted">
-                        搜尋校名、科系或代碼
-                        <input
-                            className={inputClass}
+                    <Field label="搜尋校名、科系或代碼">
+                        <Input
+                            compact
                             value={searchInput}
                             onChange={(event) => setSearchInput(event.target.value)}
                             placeholder="例如：臺灣大學、心理學系、001"
                         />
-                    </label>
-                    <label className="flex flex-col gap-1 font-sans text-xs font-semibold text-copy-muted">
-                        連結狀態
-                        <select
-                            className={inputClass}
+                    </Field>
+                    <Field label="連結狀態">
+                        <Select
+                            compact
+                            options={statusFilterOptions}
                             value={status}
                             onChange={(event) => {
                                 setOffset(0);
                                 setStatus(event.target.value as LinkStatusFilter);
                             }}
-                        >
-                            <option value="all">全部校系</option>
-                            <option value="draft">待上架</option>
-                            <option value="published">已上架</option>
-                            <option value="unpublished">已下架</option>
-                        </select>
-                    </label>
-                    <Button type="submit" className="h-10 gap-2 px-4 text-sm">
-                        <Search aria-hidden className="h-4 w-4" />
+                        />
+                    </Field>
+                    <Button type="submit" size="sm" className="gap-2 whitespace-nowrap">
+                        <Search aria-hidden className="size-4" />
                         搜尋
                     </Button>
                 </form>
-                <p className="mt-3 font-sans text-xs leading-5 text-copy-muted">
+                <p className="mt-3 font-sans text-sm text-copy-muted">
                     CSV 會掃描全部校系，只匯出至少缺一種連結的資料；欄位留白代表尚待補齊。
                 </p>
             </AdminPanel>
 
             {error ? <ErrorText>{error}</ErrorText> : null}
-            {notice ? (
-                <p role="status" className="font-sans text-sm text-green-700">
-                    {notice}
-                </p>
-            ) : null}
+            <StatusText tone="success">{notice}</StatusText>
 
             {loading ? (
                 <AdminPanel>
@@ -376,14 +372,14 @@ export default function ProgramLinksView() {
                     {schoolGroups.map((group) => (
                         <section
                             key={group.school_code || group.school_name}
-                            className="overflow-hidden rounded-[var(--radius-medium)] border border-ink/15 bg-surface"
+                            className="overflow-hidden rounded-[var(--radius-panel)] border border-ink/10 bg-surface"
                         >
-                            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 bg-ink/[0.035] px-4 py-3">
-                                <h2 className="min-w-0 font-sans text-base font-bold text-ink">
+                            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 bg-ink/[0.03] px-4 py-3 sm:px-5">
+                                <h2 className="min-w-0 font-sans text-base font-medium break-words text-ink">
                                     {group.school_name}
                                 </h2>
                                 <p className="font-sans text-xs text-copy-muted">
-                                    {group.school_code} · 本頁 {group.items.length} 個科系
+                                    {group.school_code}・本頁 {group.items.length} 個科系
                                 </p>
                             </header>
                             <div className="divide-y divide-ink/10">
@@ -412,11 +408,11 @@ export default function ProgramLinksView() {
                         <p className="font-sans text-xs text-copy-muted">
                             顯示第 {offset + 1}–{offset + items.length} 筆
                         </p>
-                        <div className="flex gap-2">
+                        <div className="flex gap-3">
                             <Button
                                 type="button"
                                 variant="secondary"
-                                className="h-9 px-3 text-sm"
+                                size="sm"
                                 disabled={offset === 0}
                                 onClick={() => setOffset((value) => Math.max(0, value - pageSize))}
                             >
@@ -425,7 +421,7 @@ export default function ProgramLinksView() {
                             <Button
                                 type="button"
                                 variant="secondary"
-                                className="h-9 px-3 text-sm"
+                                size="sm"
                                 disabled={items.length < pageSize}
                                 onClick={() => setOffset((value) => value + pageSize)}
                             >
@@ -446,51 +442,32 @@ export default function ProgramLinksView() {
                 </AdminPanel>
             )}
 
-            <AdminDialog
+            <ConfirmDialog
                 open={reviewAction !== null}
                 onOpenChange={(open) => {
-                    if (!open) setReviewAction(null);
+                    if (!open && busyKey === null) setReviewAction(null);
                 }}
                 title={reviewAction?.action === "publish" ? "確認上架校系連結" : "確認下架校系連結"}
                 description={
-                    reviewAction?.action === "publish"
-                        ? "上架後，校網、系網與 ColleGo 連結會顯示於公開頁「關於學系」。"
-                        : "下架後，這個科系的校網、系網與 ColleGo 連結會從公開頁隱藏。"
+                    reviewAction ? (
+                        <>
+                            <p className="font-medium text-ink">
+                                {reviewAction.item.school_name}｜{reviewAction.item.program_name}
+                            </p>
+                            <p className="mt-2">
+                                {reviewAction.action === "publish"
+                                    ? "上架後，校網、系網與 ColleGo 連結會顯示於公開頁「關於學系」。"
+                                    : "下架後，這個科系的校網、系網與 ColleGo 連結會從公開頁隱藏。"}
+                            </p>
+                        </>
+                    ) : null
                 }
-            >
-                {reviewAction ? (
-                    <>
-                        <p className="font-sans text-sm text-ink">
-                            {reviewAction.item.school_name}｜{reviewAction.item.program_name}
-                        </p>
-                        <div className="flex justify-end gap-2 pt-2">
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                className="h-10 px-4 text-sm"
-                                disabled={busyKey !== null}
-                                onClick={() => setReviewAction(null)}
-                            >
-                                取消
-                            </Button>
-                            <Button
-                                type="button"
-                                variant={reviewAction.action === "unpublish" ? "danger" : "primary"}
-                                className="h-10 px-4 text-sm"
-                                disabled={busyKey !== null}
-                                onClick={() => void confirmReview()}
-                            >
-                                {busyKey
-                                    ? "處理中…"
-                                    : reviewAction.action === "publish"
-                                      ? "確認上架"
-                                      : "確認下架"}
-                            </Button>
-                        </div>
-                    </>
-                ) : null}
-            </AdminDialog>
-        </div>
+                confirmLabel={reviewAction?.action === "unpublish" ? "確認下架" : "確認上架"}
+                tone={reviewAction?.action === "unpublish" ? "danger" : "primary"}
+                pending={busyKey !== null}
+                onConfirm={() => void confirmReview()}
+            />
+        </AdminPageHeader>
     );
 }
 
@@ -610,7 +587,11 @@ function ProgramLinkRow({
                 draft.current_department_url.trim() ||
                 draft.current_collego_url.trim()))
     );
-    const tone = isPublic ? "positive" : draft.status === "rejected" ? "negative" : "warning";
+    const tone: BadgeTone = isPublic
+        ? "success"
+        : draft.status === "rejected"
+          ? "danger"
+          : "pending";
     const statusLabel = draft.unpublished
         ? "已下架"
         : isPublic
@@ -624,17 +605,17 @@ function ProgramLinkRow({
         error: "自動儲存失敗"
     };
     return (
-        <article className="grid min-w-0 gap-4 px-4 py-4 xl:grid-cols-[minmax(11rem,0.9fr)_repeat(3,minmax(0,1fr))_minmax(10rem,0.8fr)] xl:items-center xl:gap-3">
+        <article className="grid min-w-0 gap-4 px-4 py-4 sm:px-5 xl:grid-cols-[minmax(11rem,0.9fr)_repeat(3,minmax(0,1fr))_minmax(10rem,0.8fr)] xl:items-center xl:gap-3">
             <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                    <span className={`${badgePillClass} ${badgeToneClasses[tone]}`}>
+                    <StatusBadge tone={tone} size="sm">
                         {statusLabel}
-                    </span>
+                    </StatusBadge>
                     <span className="font-sans text-xs text-copy-muted">
                         {draft.school_code}-{draft.program_code}
                     </span>
                 </div>
-                <h3 className="mt-1 font-sans text-sm leading-5 font-semibold break-words text-ink">
+                <h3 className="mt-1 font-sans text-base font-medium break-words text-ink">
                     {draft.program_name}
                 </h3>
                 <p className="mt-1 font-sans text-xs text-copy-muted">
@@ -645,8 +626,9 @@ function ProgramLinkRow({
             {linkFields.map(({ valueKey, label }) => (
                 <label key={valueKey} className="flex min-w-0 flex-col gap-1">
                     <span className="font-sans text-xs font-semibold text-copy-muted">{label}</span>
-                    <input
-                        className={`${inputClass} w-full min-w-0 text-sm`}
+                    <Input
+                        compact
+                        className="min-w-0"
                         type="url"
                         inputMode="url"
                         aria-label={`${label}：${draft.program_name}`}
@@ -664,10 +646,10 @@ function ProgramLinkRow({
             ))}
 
             <div className="flex min-w-0 flex-col items-start gap-2 xl:items-end">
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-3">
                     <Button
                         type="button"
-                        className="h-9 px-3 text-xs"
+                        size="sm"
                         disabled={busy || !hasPublishableLinks}
                         onClick={() => void requestReview("publish")}
                     >
@@ -677,7 +659,7 @@ function ProgramLinkRow({
                         <Button
                             type="button"
                             variant="secondary"
-                            className="h-9 px-3 text-xs"
+                            size="sm"
                             disabled={busy}
                             onClick={() => void requestReview("unpublish")}
                         >
@@ -688,7 +670,7 @@ function ProgramLinkRow({
                 {saveStatus !== "saved" ? (
                     <p
                         role={saveStatus === "error" ? "alert" : "status"}
-                        className={`min-w-0 font-sans text-xs break-words xl:text-right ${saveStatus === "error" ? "text-red-700" : "text-copy-muted"}`}
+                        className={`min-w-0 font-sans text-xs break-words xl:text-right ${saveStatus === "error" ? "text-danger" : "text-copy-muted"}`}
                     >
                         {saveError ?? saveStatusLabel[saveStatus]}
                     </p>

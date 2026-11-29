@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import Button from "../../components/button";
+import Field from "../../components/field";
+import { Textarea } from "../../components/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/tabs";
 import {
     listApplicationCorrections,
@@ -16,12 +18,12 @@ import { describeApplicationError } from "../../lib/application-errors";
 import { useAdmin } from "../admin-context";
 import {
     AdminDialog,
+    AdminPageHeader,
     AdminPanel,
     EmptyState,
     ErrorText,
     formatDate,
-    LoadingState,
-    textareaClass
+    LoadingState
 } from "../admin-ui";
 
 const REVIEW_REASON_MAX_LENGTH = 2000;
@@ -47,7 +49,7 @@ const ticketProgram = (item: ApplicationServiceTicket) =>
         : item.program_identifier;
 
 const countOf = (state: ListState<unknown>) =>
-    state.status === "ready" ? ` (${state.items.length})` : "";
+    state.status === "ready" ? `（${state.items.length}）` : "";
 
 export default function ApplicationsView() {
     const { mfaCode } = useAdmin();
@@ -104,26 +106,24 @@ export default function ApplicationsView() {
     const loading = corrections.status === "loading" || tickets.status === "loading";
 
     return (
-        <div className="flex flex-col gap-6">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                    <h1 className="font-serif text-hero-subtitle text-ink">交叉查榜</h1>
-                    <p className="mt-1 font-sans text-sm text-copy-muted">
-                        審核學生送出的准考證更正申請與追加校系客服單。
-                    </p>
-                </div>
+        <AdminPageHeader
+            group="帳號審核"
+            title="交叉查榜"
+            description="審核學生送出的准考證更正申請與追加校系客服單。"
+            actions={
                 <Button
                     type="button"
                     variant="secondary"
+                    size="sm"
                     disabled={loading}
                     onClick={() => void load()}
-                    className="h-10 gap-2 px-5 text-sm"
+                    className="gap-2"
                 >
-                    <RefreshCw aria-hidden className="h-4 w-4" />
+                    <RefreshCw aria-hidden className="size-4" />
                     重新整理
                 </Button>
-            </div>
-
+            }
+        >
             <Tabs defaultValue="corrections" className="flex flex-col gap-4">
                 <TabsList aria-label="審核項目">
                     <TabsTrigger value="corrections">准考證更正{countOf(corrections)}</TabsTrigger>
@@ -174,7 +174,7 @@ export default function ApplicationsView() {
                 onClose={() => setTarget(null)}
                 onReviewed={reviewed}
             />
-        </div>
+        </AdminPageHeader>
     );
 }
 
@@ -201,21 +201,11 @@ function ListBody<T>({
 
 function ReviewActions({ onReview }: { onReview: (approved: boolean) => void }) {
     return (
-        <div className="flex flex-wrap gap-2">
-            <Button
-                type="button"
-                size="sm"
-                className="h-9 px-4 text-sm"
-                onClick={() => onReview(true)}
-            >
+        <div className="flex flex-wrap gap-3">
+            <Button type="button" size="sm" onClick={() => onReview(true)}>
                 核准
             </Button>
-            <Button
-                type="button"
-                variant="secondary"
-                className="h-9 px-4 text-sm"
-                onClick={() => onReview(false)}
-            >
+            <Button type="button" variant="secondary" size="sm" onClick={() => onReview(false)}>
                 退回
             </Button>
         </div>
@@ -256,7 +246,7 @@ function CorrectionCard({
                     </div>
                     <ReviewActions onReview={onReview} />
                 </div>
-                <dl className="grid gap-3 rounded-[var(--radius-small)] bg-ink/[0.03] p-3 sm:grid-cols-2">
+                <dl className="grid gap-3 rounded-[var(--radius-control)] bg-ink/[0.03] p-4 sm:grid-cols-2">
                     <Meta label="目前准考證號碼">
                         <span className="font-mono">{item.current_candidate_number}</span>
                     </Meta>
@@ -372,38 +362,34 @@ function ReviewDialog({
             title={`${action}${noun}`}
             description={target?.summary}
         >
-            <form onSubmit={submit} className="flex flex-col gap-3">
-                <label className="flex flex-col gap-1">
-                    <span className="font-sans text-xs text-copy-muted">
-                        {target?.approved ? "備註（選填）" : "退回理由（必填，會顯示給學生）"}
-                    </span>
-                    <textarea
-                        className={textareaClass}
+            <form onSubmit={submit} className="flex flex-col gap-5">
+                <Field
+                    label={target?.approved ? "備註（選填）" : "退回理由"}
+                    required={!target?.approved}
+                    hint={
+                        target?.approved
+                            ? target.kind === "correction"
+                                ? "核准後會立即套用新的准考證號碼並重新配對放榜資料。"
+                                : undefined
+                            : "會顯示給學生。"
+                    }
+                >
+                    <Textarea
+                        className="min-h-24 text-sm"
                         value={reason}
-                        required={!target?.approved}
                         maxLength={REVIEW_REASON_MAX_LENGTH}
                         onChange={(e) => setReason(e.target.value)}
                     />
-                </label>
-                {target?.approved && target.kind === "correction" ? (
-                    <p className="font-sans text-sm text-copy-muted">
-                        核准後會立即套用新的准考證號碼並重新配對放榜資料。
-                    </p>
-                ) : null}
+                </Field>
                 {error ? <ErrorText>{error}</ErrorText> : null}
-                <div className="flex justify-end gap-2 pt-2">
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        className="h-10 px-4 text-sm"
-                        onClick={onClose}
-                    >
+                <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                    <Button type="button" variant="secondary" size="base" onClick={onClose}>
                         取消
                     </Button>
                     <Button
                         type="submit"
                         variant={target?.approved ? "primary" : "danger"}
-                        size="sm"
+                        size="base"
                         disabled={pending || reasonMissing}
                     >
                         {pending ? "處理中…" : `確認${action}`}

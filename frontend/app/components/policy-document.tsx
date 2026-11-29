@@ -10,6 +10,7 @@ import {
     type PolicyBlock,
     type PolicyDocumentContent
 } from "../lib/site-policies";
+import { formatNumericDate } from "../lib/format";
 
 function renderInline(text: string): ReactNode {
     const tokens = text.split(/(\*\*[^*]+\*\*|\x60[^\x60]+\x60|\[[^\]]+\]\([^)]+\))/g);
@@ -121,8 +122,8 @@ function PolicyDocumentView({
                 <h1
                     className={
                         compact
-                            ? "font-serif text-2xl leading-tight text-ink"
-                            : "font-sans text-3xl leading-tight font-medium tracking-[-0.03em] text-ink sm:text-4xl lg:text-5xl"
+                            ? "font-sans text-2xl leading-tight font-medium text-ink"
+                            : "font-sans text-3xl leading-tight font-medium break-words text-ink sm:text-4xl"
                     }
                 >
                     {document.title}
@@ -130,9 +131,9 @@ function PolicyDocumentView({
                 {compact ? (
                     <p className="mt-2 font-sans text-xs text-copy-muted">即時預覽</p>
                 ) : (
-                    <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-sans text-sm text-ink/70 sm:text-base">
+                    <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-sans text-sm text-copy-muted sm:text-base">
                         <time dateTime={document.updatedAt}>
-                            Update Date : {document.updatedAt.replaceAll("-", " / ")}
+                            更新日期：{formatNumericDate(document.updatedAt)}
                         </time>
                     </div>
                 )}
@@ -185,7 +186,7 @@ export function PolicyMarkdownPreview({
     return (
         <div
             aria-label="政策即時預覽"
-            className="rounded-[var(--radius-small)] border border-ink/10 bg-white/50 p-4 sm:p-5"
+            className="rounded-[var(--radius-control)] bg-ink/[0.03] p-4 sm:p-5"
         >
             <PolicyDocumentView document={parsePolicyMarkdown(markdown, fallback)} compact />
         </div>

@@ -4,6 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { twMerge } from "tailwind-merge";
 import { Loader2, Lock, Paperclip, RefreshCw, Send } from "lucide-react";
 import Button from "../../components/button";
+import Field from "../../components/field";
+import { Textarea } from "../../components/input";
+import Notice from "../../components/notice";
+import Select from "../../components/select";
+import { StatusBadge, type BadgeTone } from "../../components/status";
 import {
     adminCloseSupportTicket,
     adminGetSupportAttachmentDownload,
@@ -20,16 +25,14 @@ import {
 import { formatBytes } from "../../lib/format";
 import { useAdmin } from "../admin-context";
 import {
+    AdminPageHeader,
     AdminPanel,
-    Badge,
-    type BadgeTone,
     ConfirmDialog,
     describeError,
     EmptyState,
     ErrorText,
     formatDate,
-    LoadingState,
-    textareaClass
+    LoadingState
 } from "../admin-ui";
 
 const PAGE_SIZE = 50;
@@ -45,11 +48,11 @@ const statusLabel: Record<SupportTicketStatus, string> = {
 };
 
 const statusTone: Record<SupportTicketStatus, BadgeTone> = {
-    open: "warning",
-    waiting_staff: "warning",
+    open: "pending",
+    waiting_staff: "pending",
     waiting_user: "neutral",
-    closed: "positive",
-    spam: "negative"
+    closed: "success",
+    spam: "danger"
 };
 
 const filterOptions: { value: StatusFilter; label: string }[] = [
@@ -81,7 +84,7 @@ const authorLabel: Record<SupportMessage["author_type"], string> = {
 const sourceLabel: Record<string, string> = {
     website: "網站",
     discord: "Discord",
-    email: "Email",
+    email: "電子郵件",
     system: "系統"
 };
 
@@ -167,38 +170,29 @@ export default function SupportTicketsView() {
     }
 
     return (
-        <div className="flex flex-col gap-6">
-            <header className="flex flex-wrap items-end justify-between gap-4 border-b border-ink/10 pb-5">
-                <div>
-                    <p className="font-sans text-sm text-copy-muted">管理後台／使用者服務</p>
-                    <h1 className="mt-2 font-serif text-hero-subtitle text-ink">客服單</h1>
-                    <p className="mt-2 max-w-3xl font-sans text-sm leading-6 text-copy-muted">
-                        回覆使用者提出的問題；回覆後狀態會改為「等待使用者回覆」，處理完成再結案。
-                    </p>
-                </div>
-                <div className="flex flex-wrap items-end gap-3">
-                    <label className="flex flex-col gap-1 font-sans text-xs text-copy-muted">
-                        狀態
-                        <select
-                            className="border-control-border focus-visible:outline-focus min-w-40 rounded-[var(--radius-small)] border bg-surface px-3 py-2 text-sm text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
-                            value={filter}
-                            onChange={(event) => {
-                                setTickets([]);
-                                setSelectedID(null);
-                                setFilter(event.target.value as StatusFilter);
-                            }}
-                        >
-                            {filterOptions.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                    {option.label}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
+        <AdminPageHeader
+            group="使用者服務"
+            title="客服單"
+            description="回覆使用者提出的問題；回覆後狀態會改為「等待使用者回覆」，處理完成再結案。"
+            actions={
+                <>
+                    <Select
+                        compact
+                        aria-label="狀態篩選"
+                        wrapperClassName="w-44"
+                        options={filterOptions}
+                        value={filter}
+                        onChange={(event) => {
+                            setTickets([]);
+                            setSelectedID(null);
+                            setFilter(event.target.value as StatusFilter);
+                        }}
+                    />
                     <Button
                         type="button"
                         variant="secondary"
-                        className="h-10 gap-2 px-4 text-sm"
+                        size="sm"
+                        className="gap-2"
                         disabled={listLoading}
                         onClick={() => setReloadKey((key) => key + 1)}
                     >
@@ -209,14 +203,14 @@ export default function SupportTicketsView() {
                         )}
                         重新整理
                     </Button>
-                </div>
-            </header>
-
-            <div className="grid items-start gap-5 lg:grid-cols-[minmax(17rem,0.8fr)_minmax(0,1.6fr)]">
+                </>
+            }
+        >
+            <div className="grid items-start gap-6 lg:grid-cols-[minmax(17rem,0.8fr)_minmax(0,1.6fr)]">
                 <AdminPanel className="overflow-hidden p-0">
-                    <div className="flex items-center justify-between border-b border-ink/10 px-4 py-4 sm:px-5">
-                        <h2 className="font-serif text-xl text-ink">客服單列表</h2>
-                        <span className="font-sans text-xs text-copy-muted">
+                    <div className="flex items-center justify-between gap-3 border-b border-ink/10 px-4 py-4 sm:px-5">
+                        <h2 className="font-sans text-xl font-medium text-ink">客服單列表</h2>
+                        <span className="font-sans text-sm whitespace-nowrap text-copy-muted">
                             {tickets.length}
                             {hasMore ? "+" : ""} 件
                         </span>
@@ -229,9 +223,11 @@ export default function SupportTicketsView() {
                     {listLoading ? (
                         <LoadingState label="載入客服單…" />
                     ) : tickets.length === 0 && !listError ? (
-                        <EmptyState label="目前沒有符合條件的客服單。" />
+                        <div className="p-4 sm:p-5">
+                            <EmptyState label="目前沒有符合條件的客服單。" />
+                        </div>
                     ) : (
-                        <ul className="divide-y divide-ink/5">
+                        <ul className="divide-y divide-ink/10">
                             {tickets.map((ticket) => (
                                 <li key={ticket.id}>
                                     <button
@@ -241,7 +237,7 @@ export default function SupportTicketsView() {
                                         className={twMerge(
                                             "w-full border-l-4 px-4 py-4 text-left transition sm:px-5",
                                             selectedID === ticket.id
-                                                ? "border-accent-yellow bg-accent-yellow/15"
+                                                ? "border-accent-yellow-deep bg-accent-yellow-light"
                                                 : "border-transparent hover:bg-ink/[0.025]"
                                         )}
                                     >
@@ -250,14 +246,14 @@ export default function SupportTicketsView() {
                                                 #{ticket.ticket_number}・
                                                 {categoryLabel[ticket.category] ?? ticket.category}
                                             </span>
-                                            <Badge tone={statusTone[ticket.status]}>
+                                            <StatusBadge size="sm" tone={statusTone[ticket.status]}>
                                                 {statusLabel[ticket.status]}
-                                            </Badge>
+                                            </StatusBadge>
                                         </div>
-                                        <p className="mt-2 line-clamp-2 font-sans text-sm font-bold break-words text-ink">
+                                        <p className="mt-2 line-clamp-2 font-sans text-base font-medium break-words text-ink">
                                             {ticket.subject}
                                         </p>
-                                        <p className="mt-1 font-sans text-xs break-all text-copy-muted">
+                                        <p className="mt-1 font-sans text-sm break-all text-copy-muted">
                                             {requesterOf(ticket)}・{formatDate(ticket.updated_at)}
                                         </p>
                                     </button>
@@ -270,7 +266,7 @@ export default function SupportTicketsView() {
                             <Button
                                 type="button"
                                 variant="secondary"
-                                className="h-9 px-4 text-sm"
+                                size="sm"
                                 disabled={loadingMore}
                                 onClick={() => void loadMore()}
                             >
@@ -289,13 +285,11 @@ export default function SupportTicketsView() {
                             onTicketChange={updateTicket}
                         />
                     ) : (
-                        <AdminPanel className="flex min-h-64 items-center justify-center">
-                            <EmptyState label="從列表選取一張客服單以檢視對話。" />
-                        </AdminPanel>
+                        <EmptyState label="從列表選取一張客服單以檢視對話。" />
                     )}
                 </div>
             </div>
-        </div>
+        </AdminPageHeader>
     );
 }
 
@@ -420,13 +414,13 @@ function TicketDetail({
     const finished = isFinished(ticket.status);
 
     return (
-        <AdminPanel className="p-4 sm:p-6">
+        <AdminPanel className="sm:p-7">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-ink/10 pb-4">
                 <div className="min-w-0">
                     <p className="font-sans text-xs text-copy-muted">
                         #{ticket.ticket_number}・{categoryLabel[ticket.category] ?? ticket.category}
                     </p>
-                    <h2 className="mt-1 font-serif text-xl break-words text-ink">
+                    <h2 className="mt-1 font-sans text-xl font-medium break-words text-ink sm:text-2xl">
                         {ticket.subject}
                     </h2>
                     <p className="mt-1 font-sans text-sm break-all text-copy-muted">
@@ -441,13 +435,16 @@ function TicketDetail({
                         {ticket.closed_at ? `・結案於 ${formatDate(ticket.closed_at)}` : ""}
                     </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone={statusTone[ticket.status]}>{statusLabel[ticket.status]}</Badge>
+                <div className="flex flex-wrap items-center gap-3">
+                    <StatusBadge tone={statusTone[ticket.status]}>
+                        {statusLabel[ticket.status]}
+                    </StatusBadge>
                     {!finished ? (
                         <Button
                             type="button"
                             variant="secondary"
-                            className="h-9 gap-2 px-3 text-sm"
+                            size="sm"
+                            className="gap-2"
                             onClick={() => setConfirmClose(true)}
                         >
                             <Lock aria-hidden className="size-4" />
@@ -479,11 +476,11 @@ function TicketDetail({
                             </p>
                             <div
                                 className={twMerge(
-                                    "max-w-[min(100%,36rem)] rounded-[var(--radius-panel)] px-4 py-3",
+                                    "max-w-[min(100%,36rem)] rounded-[var(--radius-control)] px-4 py-3",
                                     fromStaff
                                         ? "bg-accent-green-strong/50"
                                         : message.author_type === "system"
-                                          ? "bg-amber-50"
+                                          ? "bg-accent-yellow-light"
                                           : "bg-ink/[0.05]"
                                 )}
                             >
@@ -537,31 +534,31 @@ function TicketDetail({
             ) : null}
 
             {finished ? (
-                <p className="mt-5 rounded-[var(--radius-small)] bg-ink/[0.04] px-4 py-3 font-sans text-sm text-copy-muted">
+                <Notice className="mt-5">
                     這張客服單已{statusLabel[ticket.status]}，無法再回覆。
-                </p>
+                </Notice>
             ) : (
                 <form
                     onSubmit={sendReply}
-                    className="mt-5 flex flex-col gap-2 border-t border-ink/10 pt-4"
+                    className="mt-5 flex flex-col gap-3 border-t border-ink/10 pt-5"
                 >
-                    <label className="flex flex-col gap-1 font-sans text-sm text-ink">
-                        回覆使用者
-                        <textarea
-                            className={twMerge(textareaClass, "min-h-28")}
+                    <Field label="回覆使用者" hint="送出後使用者會收到通知。">
+                        <Textarea
+                            className="min-h-28 text-sm"
                             value={reply}
                             maxLength={SUPPORT_MESSAGE_MAX_LENGTH}
                             onChange={(event) => setReply(event.target.value)}
-                            placeholder="輸入回覆內容，使用者會收到通知"
                         />
-                    </label>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-sans text-xs text-copy-muted">
-                            {reply.length} / {SUPPORT_MESSAGE_MAX_LENGTH}
+                    </Field>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <span className="font-sans text-sm text-copy-muted">
+                            {reply.length.toLocaleString("zh-TW")} /{" "}
+                            {SUPPORT_MESSAGE_MAX_LENGTH.toLocaleString("zh-TW")}
                         </span>
                         <Button
                             type="submit"
-                            className="h-10 gap-2 px-4 text-sm"
+                            size="sm"
+                            className="gap-2"
                             disabled={replying || !reply.trim()}
                         >
                             {replying ? (

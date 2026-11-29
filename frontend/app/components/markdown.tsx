@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from "react";
 
-// A deliberately small Markdown subset for user-written text (profile bios): paragraphs, line
-// breaks, - / 1. lists, **bold**, *italic*, `code` and [links](https://…).
+// A deliberately small Markdown subset for user-written text (profile bios, articles):
+// paragraphs, line breaks, ## / ### headings, > quotes, - / 1. lists, **bold**, *italic*,
+// `code` and [links](https://…).
 // Everything else renders as plain text, and React escapes all of it.
 
 const INLINE = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
@@ -37,7 +38,13 @@ function renderInline(text: string): ReactNode[] {
     });
 }
 
-type Block = { kind: "p"; lines: string[] } | { kind: "ul" | "ol"; items: string[] };
+type Block =
+    | { kind: "p"; lines: string[] }
+    | { kind: "quote"; lines: string[] }
+    | { kind: "ul"; items: string[] }
+    | { kind: "ol"; items: string[] }
+    | { kind: "h2"; text: string }
+    | { kind: "h3"; text: string };
 
 function parseBlocks(markdown: string): Block[] {
     const blocks: Block[] = [];
@@ -46,6 +53,21 @@ function parseBlocks(markdown: string): Block[] {
         const last = blocks.at(-1);
         if (!line) {
             blocks.push({ kind: "p", lines: [] });
+            continue;
+        }
+        const heading = line.match(/^(#{1,3})\s+(.+)$/);
+        if (heading) {
+            blocks.push(
+                heading[1].length <= 2
+                    ? { kind: "h2", text: heading[2] }
+                    : { kind: "h3", text: heading[2] }
+            );
+            continue;
+        }
+        const quote = line.match(/^>\s?(.*)$/);
+        if (quote) {
+            if (last?.kind === "quote") last.lines.push(quote[1]);
+            else blocks.push({ kind: "quote", lines: [quote[1]] });
             continue;
         }
         const bullet = line.match(/^[-*]\s+(.+)$/);
@@ -61,13 +83,64 @@ function parseBlocks(markdown: string): Block[] {
             blocks.push({ kind: "p", lines: [line] });
         }
     }
-    return blocks.filter((block) => (block.kind === "p" ? block.lines.length : block.items.length));
+    return blocks.filter((block) =>
+        "lines" in block ? block.lines.length : "items" in block ? block.items.length : block.text
+    );
 }
 
-export default function Markdown({ markdown }: { markdown: string }) {
+const lines = (items: string[]) =>
+    items.map((line, lineIndex) => (
+        <Fragment key={lineIndex}>
+            {lineIndex > 0 && <br />}
+            {renderInline(line)}
+        </Fragment>
+    ));
+
+/** `size="article"` is the larger reading size used on article pages. */
+export default function Markdown({
+    markdown,
+    size = "base"
+}: {
+    markdown: string;
+    size?: "base" | "article";
+}) {
+    const article = size === "article";
     return (
-        <div className="flex flex-col gap-3 font-sans text-base leading-7 break-words text-ink">
+        <div
+            className={`flex flex-col font-sans break-words text-ink ${
+                article
+                    ? "gap-4 text-base leading-8 sm:text-lg sm:leading-9"
+                    : "gap-3 text-base leading-7"
+            }`}
+        >
             {parseBlocks(markdown).map((block, index) => {
+                if (block.kind === "h2")
+                    return (
+                        <h2
+                            key={index}
+                            className={`font-medium ${article ? "mt-4 text-2xl" : "mt-2 text-xl"}`}
+                        >
+                            {renderInline(block.text)}
+                        </h2>
+                    );
+                if (block.kind === "h3")
+                    return (
+                        <h3
+                            key={index}
+                            className={`font-medium ${article ? "mt-2 text-xl" : "text-lg"}`}
+                        >
+                            {renderInline(block.text)}
+                        </h3>
+                    );
+                if (block.kind === "quote")
+                    return (
+                        <blockquote
+                            key={index}
+                            className="border-l-4 border-accent-green-strong pl-4 text-copy-muted"
+                        >
+                            {lines(block.lines)}
+                        </blockquote>
+                    );
                 if (block.kind === "p")
                     return (
                         <p key={index}>

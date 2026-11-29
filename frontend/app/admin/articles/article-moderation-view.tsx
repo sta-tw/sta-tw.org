@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from "react";
 import Button from "../../components/button";
+import Field from "../../components/field";
+import HashtagBadge from "../../components/hashtag-badge";
+import { Textarea } from "../../components/input";
+import Select from "../../components/select";
 import {
     adminGetExperienceRevision,
     adminListExperienceRevisions,
@@ -10,9 +14,11 @@ import {
     type ExperienceReviewStatus
 } from "../../lib/api/admin";
 import { experienceThumbnailUrl, submitExperienceRevision } from "../../lib/api/content";
+import { admissionOutcomeLabel, authorTypeLabel } from "../../lib/experience-labels";
 import { useAdmin } from "../admin-context";
 import {
     AdminDialog,
+    AdminPageHeader,
     AdminPanel,
     Badge,
     type BadgeTone,
@@ -20,8 +26,7 @@ import {
     EmptyState,
     ErrorText,
     formatDate,
-    LoadingState,
-    textareaClass
+    LoadingState
 } from "../admin-ui";
 import ArticleSubmissionForm from "./article-submission-form";
 
@@ -41,6 +46,14 @@ const reviewStatusTone: Record<ExperienceReviewStatus, BadgeTone> = {
     approved: "positive",
     rejected: "negative"
 };
+
+const statusFilterOptions: { value: StatusFilter; label: string }[] = [
+    { value: "pending_review", label: "待審核" },
+    { value: "draft", label: "草稿" },
+    { value: "approved", label: "已通過" },
+    { value: "rejected", label: "已退回" },
+    { value: "all", label: "全部文章版本" }
+];
 
 const visibilityLabel: Record<AdminExperienceRevision["visibility"], string> = {
     hidden: "尚未公開",
@@ -63,7 +76,7 @@ function RevisionCardPreview({ revision }: { revision: AdminExperienceRevision }
               : "不使用縮圖";
 
     return (
-        <dl className="grid gap-4 rounded-[var(--radius-small)] bg-ink/[0.03] p-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
+        <dl className="grid gap-4 rounded-[var(--radius-control)] bg-ink/[0.03] p-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
             <div className="min-w-0">
                 <dt className="font-sans text-xs font-bold tracking-wide text-copy-muted">縮圖</dt>
                 <dd className="mt-2">
@@ -193,20 +206,28 @@ function ArticleRevisionRow({
 
     const canReview = revision.review_status === "pending_review" && Boolean(detail?.body);
     const canSubmitDraft = revision.review_status === "draft" && revision.account_id === accountID;
+    const authorMeta = [
+        authorTypeLabel(revision.author_type),
+        admissionOutcomeLabel(revision.admission_outcome)
+    ].filter(Boolean);
 
     return (
         <AdminPanel className="p-0">
             <article className="p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                        <h2 className="font-serif text-xl text-ink">{revision.title}</h2>
+                        <h2 className="font-sans text-xl font-medium break-words text-ink">
+                            {revision.title}
+                        </h2>
                         <p className="mt-2 font-sans text-sm text-copy-muted">
-                            作者：{revision.author_username} ・ 第 {revision.revision_number} 版 ・{" "}
+                            作者：{revision.author_username}・第 {revision.revision_number} 版・
                             {formatDate(revision.created_at)}
                         </p>
-                        <p className="mt-1 font-sans text-xs text-copy-muted">
-                            {revision.author_type} ・ {revision.admission_outcome}
-                        </p>
+                        {authorMeta.length ? (
+                            <p className="mt-1 font-sans text-sm break-words text-copy-muted">
+                                {authorMeta.join("・")}
+                            </p>
+                        ) : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge tone={reviewStatusTone[revision.review_status]}>
@@ -221,18 +242,15 @@ function ArticleRevisionRow({
                 {revision.tags?.length ? (
                     <ul className="mt-3 flex flex-wrap gap-2" aria-label="標籤">
                         {revision.tags.map((tag) => (
-                            <li
-                                key={tag}
-                                className="rounded-full bg-ink/5 px-2.5 py-1 font-sans text-xs text-ink/70"
-                            >
-                                #{tag}
+                            <li key={tag}>
+                                <HashtagBadge tag={tag} />
                             </li>
                         ))}
                     </ul>
                 ) : null}
 
                 {revision.body_preview ? (
-                    <p className="mt-4 font-sans text-sm leading-6 break-words whitespace-pre-wrap text-ink/75">
+                    <p className="mt-4 font-sans text-sm leading-6 break-words whitespace-pre-wrap text-copy-muted">
                         {revision.body_preview}
                         {revision.body_preview.length >= 600 ? "…" : ""}
                     </p>
@@ -243,9 +261,11 @@ function ArticleRevisionRow({
                     </p>
                 ) : null}
 
-                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <button
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <Button
                         type="button"
+                        variant="secondary"
+                        size="sm"
                         aria-expanded={expanded}
                         disabled={detailLoading}
                         onClick={() => {
@@ -255,7 +275,7 @@ function ArticleRevisionRow({
                                 void loadFullArticle();
                             }
                         }}
-                        className="text-action font-sans text-sm underline underline-offset-4 disabled:cursor-wait disabled:opacity-60"
+                        className="whitespace-nowrap"
                     >
                         {expanded && detail
                             ? "收合全文"
@@ -264,9 +284,9 @@ function ArticleRevisionRow({
                               : detailLoading
                                 ? "載入全文中…"
                                 : "檢視全文"}
-                    </button>
+                    </Button>
                     {revision.review_status === "pending_review" && !canReview ? (
-                        <span className="font-sans text-xs text-copy-muted">
+                        <span className="font-sans text-sm text-copy-muted">
                             展開並載入全文後才能審核
                         </span>
                     ) : null}
@@ -274,7 +294,7 @@ function ArticleRevisionRow({
                         <>
                             <Button
                                 type="button"
-                                className="h-10 px-4 font-sans text-sm"
+                                size="sm"
                                 onClick={() => {
                                     setReviewError(null);
                                     setDecision("approve");
@@ -285,7 +305,7 @@ function ArticleRevisionRow({
                             <Button
                                 type="button"
                                 variant="secondary"
-                                className="h-10 px-4 font-sans text-sm"
+                                size="sm"
                                 onClick={() => {
                                     setReason("");
                                     setReviewError(null);
@@ -302,7 +322,7 @@ function ArticleRevisionRow({
                     <div className="mt-4 flex flex-wrap items-center gap-3">
                         <Button
                             type="button"
-                            className="h-10 px-4 font-sans text-sm"
+                            size="sm"
                             disabled={submitLoading}
                             onClick={() => void submitDraft()}
                         >
@@ -347,24 +367,21 @@ function ArticleRevisionRow({
                 }
             >
                 {decision === "reject" ? (
-                    <label className="flex flex-col gap-2 font-sans text-sm text-ink">
-                        退回原因
-                        <textarea
-                            className={textareaClass}
+                    <Field label="退回原因" required>
+                        <Textarea
                             value={reason}
                             onChange={(event) => setReason(event.target.value)}
                             maxLength={2000}
                             rows={4}
-                            required
                         />
-                    </label>
+                    </Field>
                 ) : null}
                 {reviewError ? <ErrorText>{reviewError}</ErrorText> : null}
-                <div className="flex justify-end gap-2 pt-2">
+                <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
                     <Button
                         type="button"
                         variant="secondary"
-                        className="h-10 px-4 font-sans text-sm"
+                        size="base"
                         disabled={reviewLoading}
                         onClick={() => setDecision(null)}
                     >
@@ -373,7 +390,7 @@ function ArticleRevisionRow({
                     <Button
                         type="button"
                         variant={decision === "reject" ? "danger" : "primary"}
-                        className="h-10 px-4 font-sans text-sm"
+                        size="base"
                         disabled={reviewLoading || (decision === "reject" && !reason.trim())}
                         onClick={() => void submitDecision()}
                     >
@@ -453,28 +470,22 @@ export default function ArticleModerationView() {
     }
 
     return (
-        <div className="flex flex-col gap-6">
-            <header className="border-b border-ink/10 pb-6">
-                <p className="font-sans text-sm text-copy-muted">管理模組</p>
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                        <h1 className="font-serif text-4xl tracking-[-0.04em] text-ink sm:text-5xl">
-                            文章管理
-                        </h1>
-                        <p className="mt-3 max-w-3xl font-sans text-sm leading-6 text-copy-muted">
-                            新增文章並送交審核；檢視全文後按「確認上架」，文章才會公開。
-                        </p>
-                    </div>
+        <div className="flex flex-col gap-6 sm:gap-8">
+            <AdminPageHeader
+                group="內容審核"
+                title="文章管理"
+                description="新增文章並送交審核；檢視全文後按「確認上架」，文章才會公開。"
+                actions={
                     <Button
                         type="button"
-                        className="h-10 px-4 font-sans text-sm"
+                        size="sm"
                         aria-expanded={showSubmissionForm}
                         onClick={() => setShowSubmissionForm((current) => !current)}
                     >
                         {showSubmissionForm ? "取消新增" : "新增文章"}
                     </Button>
-                </div>
-            </header>
+                }
+            />
 
             {showSubmissionForm ? (
                 <ArticleSubmissionForm
@@ -489,27 +500,21 @@ export default function ArticleModerationView() {
             ) : null}
 
             <section
-                className="flex flex-wrap items-end justify-between gap-4"
+                className="grid gap-3 sm:flex sm:flex-wrap sm:items-end sm:justify-between"
                 aria-label="文章篩選"
             >
-                <label className="flex flex-col gap-2 font-sans text-sm text-ink">
-                    審核狀態
-                    <select
-                        className="border-control-border focus-visible:outline-focus min-w-44 rounded-[var(--radius-small)] border bg-surface px-3 py-2 text-sm text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
+                <Field label="審核狀態" className="sm:w-56">
+                    <Select
+                        compact
+                        options={statusFilterOptions}
                         value={statusFilter}
                         onChange={(event) => refreshQueue(event.target.value as StatusFilter)}
-                    >
-                        <option value="pending_review">待審核</option>
-                        <option value="draft">草稿</option>
-                        <option value="approved">已通過</option>
-                        <option value="rejected">已退回</option>
-                        <option value="all">全部文章版本</option>
-                    </select>
-                </label>
+                    />
+                </Field>
                 <Button
                     type="button"
                     variant="secondary"
-                    className="h-10 px-4 font-sans text-sm"
+                    size="sm"
                     disabled={loading}
                     onClick={() => refreshQueue()}
                 >
@@ -547,7 +552,7 @@ export default function ArticleModerationView() {
                             <Button
                                 type="button"
                                 variant="secondary"
-                                className="h-10 px-4 font-sans text-sm"
+                                size="sm"
                                 disabled={loadingMore}
                                 onClick={() => void loadMore()}
                             >

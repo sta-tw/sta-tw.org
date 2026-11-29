@@ -70,7 +70,7 @@ export default function PortfolioBrowser() {
                     <label htmlFor="portfolio-keyword" className="sr-only">
                         搜尋備審
                     </label>
-                    <div className="flex min-h-15 items-center gap-3 rounded-[var(--radius-control)] border-2 border-accent-yellow-deep bg-accent-yellow/80 px-4 shadow-sm transition-shadow focus-within:shadow-[0_0_0_4px_rgba(255,225,132,0.45)] sm:min-h-17 sm:px-5">
+                    <div className="flex min-h-15 items-center gap-3 rounded-[var(--radius-control)] border-2 border-accent-yellow-deep bg-accent-yellow/80 px-4 transition-shadow focus-within:ring-4 focus-within:ring-accent-yellow/45 sm:min-h-17 sm:px-5">
                         <Search aria-hidden className="size-5 shrink-0 text-ink sm:size-6" />
                         <input
                             key={q}
@@ -82,12 +82,13 @@ export default function PortfolioBrowser() {
                             placeholder="試著搜尋「資訊工程學系」"
                             className="min-w-0 flex-1 bg-transparent font-sans text-base text-ink placeholder:text-ink/50 focus:outline-none sm:text-xl"
                         />
-                        <button
+                        <Button
                             type="submit"
-                            className="hidden h-10 shrink-0 cursor-pointer rounded-[calc(var(--radius-control)-0.25rem)] bg-button px-4 font-sans text-sm font-bold text-button-foreground focus-ring transition-colors hover:bg-button-hover sm:inline-flex sm:items-center"
+                            size="sm"
+                            className="hidden shrink-0 rounded-[var(--radius-small)] sm:inline-flex"
                         >
                             搜尋
-                        </button>
+                        </Button>
                     </div>
                 </form>
 

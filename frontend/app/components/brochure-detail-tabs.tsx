@@ -676,7 +676,7 @@ function TimelineItem({
                 </h3>
                 <p
                     className={`mt-1 font-sans text-sm leading-relaxed sm:text-base ${
-                        item.highlightDate ? "font-semibold text-[#ED756A]" : "text-ink/70"
+                        item.highlightDate ? "font-semibold text-danger" : "text-ink/70"
                     }`}
                 >
                     {item.date}

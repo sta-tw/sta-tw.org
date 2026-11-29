@@ -276,7 +276,7 @@ function PreferencesEditor({ initial }: { initial: NotificationPreferencesRespon
                         站內通知一律會顯示在下方；勾選後也會另外寄送。帳號安全信件（驗證、密碼重設）不受影響。
                     </p>
                     <Checkbox
-                        label="Email（寄到你的聯絡信箱）"
+                        label="電子郵件（寄到你的聯絡信箱）"
                         checked={preferences.channels.email}
                         onCheckedChange={(checked) => setChannel("email", checked)}
                     />

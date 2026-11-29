@@ -1,9 +1,11 @@
 "use client";
 
-import { Info, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useCallback, useState } from "react";
 import { twMerge } from "tailwind-merge";
+import IconButton from "../../components/icon-button";
+import Notice from "../../components/notice";
 import { EmptyState, Resource } from "../../components/status";
 import {
     getResultBoard,
@@ -41,11 +43,12 @@ export default function ResultBoardDialog({ application }: { application: Applic
                                 {application.program_name}
                             </Dialog.Description>
                         </div>
-                        <Dialog.Close
-                            aria-label="關閉"
-                            className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-copy-muted focus-ring hover:bg-ink/5 hover:text-ink"
-                        >
-                            <X aria-hidden className="size-5" />
+                        <Dialog.Close asChild>
+                            <IconButton
+                                label="關閉"
+                                icon={<X className="size-5" />}
+                                className="size-10 shrink-0 text-copy-muted hover:bg-ink/5 hover:text-ink"
+                            />
                         </Dialog.Close>
                     </div>
                     {open && <BoardContent applicationID={application.id} />}
@@ -80,12 +83,9 @@ function BoardContent({ applicationID }: { applicationID: string }) {
                 ) : (
                     <>
                         <BoardTable rows={rows} />
-                        <aside className="flex items-start gap-3 rounded-[var(--radius-panel)] bg-accent-green/60 px-4 py-3 font-sans text-sm leading-relaxed text-ink">
-                            <Info aria-hidden className="mt-0.5 size-5 shrink-0" />
-                            <p>
-                                結果僅供參考。請勿私下詢問正取生是否願意放棄，一切以考生在系統填報的意願為準。
-                            </p>
-                        </aside>
+                        <Notice>
+                            結果僅供參考。請勿私下詢問正取生是否願意放棄，一切以考生在系統填報的意願為準。
+                        </Notice>
                     </>
                 )
             }
@@ -95,18 +95,18 @@ function BoardContent({ applicationID }: { applicationID: string }) {
 
 function BoardTable({ rows }: { rows: ResultBoardRow[] }) {
     return (
-        <div className="overflow-x-auto rounded-[var(--radius-panel)] border border-ink/10">
-            <table className="w-full min-w-md border-collapse font-sans text-base">
+        <div className="overflow-x-auto rounded-[var(--radius-control)] border border-ink/10">
+            <table className="w-full border-collapse font-sans text-sm">
                 <caption className="sr-only">榜單上各名次的交叉查榜狀態</caption>
-                <thead className="bg-ink/5 text-left text-sm text-copy-muted">
+                <thead className="bg-ink/[0.03] text-left text-xs text-copy-muted">
                     <tr>
-                        <th scope="col" className="px-4 py-3 font-medium">
+                        <th scope="col" className="px-3 py-3 font-bold sm:px-4">
                             名次
                         </th>
-                        <th scope="col" className="px-4 py-3 font-medium">
+                        <th scope="col" className="px-3 py-3 font-bold sm:px-4">
                             已完成交叉查榜
                         </th>
-                        <th scope="col" className="px-4 py-3 font-medium">
+                        <th scope="col" className="px-3 py-3 font-bold sm:px-4">
                             報到意願
                         </th>
                     </tr>
@@ -116,14 +116,22 @@ function BoardTable({ rows }: { rows: ResultBoardRow[] }) {
                         <tr
                             key={`${row.label}-${index}`}
                             aria-current={row.is_me || undefined}
-                            className={twMerge(row.is_me && "bg-accent-yellow/50 font-medium")}
+                            className={twMerge(row.is_me && "bg-accent-yellow-light font-medium")}
                         >
-                            <th scope="row" className="px-4 py-3 text-left font-normal text-ink">
+                            <th
+                                scope="row"
+                                className={twMerge(
+                                    "px-3 py-3 text-left font-normal whitespace-nowrap text-ink sm:px-4",
+                                    row.is_me && "border-l-4 border-accent-yellow-deep font-medium"
+                                )}
+                            >
                                 {row.label}
-                                {row.is_me && <span className="ml-2 text-sm">（你）</span>}
+                                {row.is_me && <span className="ml-1">（你）</span>}
                             </th>
-                            <td className="px-4 py-3 text-ink">{row.registered ? "是" : "—"}</td>
-                            <td className="px-4 py-3 text-ink">
+                            <td className="px-3 py-3 text-ink sm:px-4">
+                                {row.registered ? "是" : "—"}
+                            </td>
+                            <td className="px-3 py-3 text-ink sm:px-4">
                                 {row.willingness === undefined
                                     ? row.registered
                                         ? "尚未填寫"

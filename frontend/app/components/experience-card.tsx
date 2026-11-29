@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { readingTimeOf } from "../article/article-format";
 import {
+    estimateReadingMinutes,
     experienceExcerpt,
     experienceThumbnailUrl,
     type TaggedExperience
@@ -54,7 +54,7 @@ export default function ExperienceCard({
                 <time dateTime={experience.updated_at}>
                     {formatNumericDate(experience.updated_at)}
                 </time>
-                <span>閱讀時間: {readingTimeOf(experience.body)}</span>
+                <span>閱讀時間：{estimateReadingMinutes(experience.body)} 分鐘</span>
                 {experience.tags.slice(0, tagLimit).map((tag) => (
                     <HashtagBadge key={tag} tag={tag} />
                 ))}

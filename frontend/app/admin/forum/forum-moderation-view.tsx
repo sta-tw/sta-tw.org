@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Archive, ChevronDown, ChevronUp, Lock, Trash2, Unlock } from "lucide-react";
+import Button from "../../components/button";
 import {
     adminListForumPosts,
     adminListForumThreads,
@@ -18,6 +19,7 @@ import {
 } from "../../lib/api/admin";
 import { useAdmin } from "../admin-context";
 import {
+    AdminPageHeader,
     AdminPanel,
     Badge,
     type BadgeTone,
@@ -25,8 +27,8 @@ import {
     describeError,
     EmptyState,
     ErrorText,
-    LoadingState,
-    panelClassName
+    formatDate,
+    LoadingState
 } from "../admin-ui";
 
 const threadStatusLabel: Record<ForumThreadStatus, string> = {
@@ -51,14 +53,6 @@ const postStatusLabel: Record<ForumPostStatus, string> = {
     removed: "已刪除",
     archived: "已封存"
 };
-
-function formatDate(iso: string): string {
-    try {
-        return new Date(iso).toLocaleString("zh-TW", { dateStyle: "medium", timeStyle: "short" });
-    } catch {
-        return iso;
-    }
-}
 
 function PostRow({
     post,
@@ -104,10 +98,12 @@ function PostRow({
     }
 
     return (
-        <div className="rounded-[var(--radius-small)] border border-ink/10 bg-surface p-3 text-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="font-medium text-ink">{post.author_username}</span>
-                <span className="flex items-center gap-2 text-xs text-ink/50">
+        <div className="flex flex-col gap-2 rounded-[var(--radius-control)] bg-ink/[0.03] p-4 font-sans text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 font-medium break-words text-ink">
+                    {post.author_username}
+                </span>
+                <span className="flex flex-wrap items-center gap-2 text-copy-muted">
                     {formatDate(post.created_at)}
                     {post.status !== "published" && (
                         <Badge tone={post.status === "archived" ? "warning" : "negative"}>
@@ -116,26 +112,30 @@ function PostRow({
                     )}
                 </span>
             </div>
-            <p className="mt-1 whitespace-pre-wrap text-ink/80">{post.body}</p>
+            <p className="break-words whitespace-pre-wrap text-ink">{post.body}</p>
             {error && <ErrorText>{error}</ErrorText>}
             {actionable && (
-                <div className="mt-2 flex items-center gap-4">
-                    <button
+                <div className="mt-1 flex flex-wrap items-center gap-3">
+                    <Button
                         type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="gap-1.5 whitespace-nowrap"
                         onClick={() => setArchiveConfirmOpen(true)}
-                        className="inline-flex items-center gap-1 font-sans text-xs text-ink/60 hover:text-ink hover:underline"
                     >
-                        <Archive className="h-3.5 w-3.5" aria-hidden />
+                        <Archive className="size-4" aria-hidden />
                         封存
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                         type="button"
+                        variant="danger"
+                        size="sm"
+                        className="gap-1.5 whitespace-nowrap"
                         onClick={() => setConfirmOpen(true)}
-                        className="inline-flex items-center gap-1 font-sans text-xs text-red-600 hover:underline"
                     >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                        <Trash2 className="size-4" aria-hidden />
                         刪除這則回覆
-                    </button>
+                    </Button>
                 </div>
             )}
             <ConfirmDialog
@@ -248,90 +248,99 @@ function ThreadRow({
 
     return (
         <AdminPanel className="p-0">
-            <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="flex flex-col gap-4 p-4 sm:p-5 md:flex-row md:items-center md:justify-between">
                 <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-serif text-lg text-ink">{thread.title}</p>
+                        <h2 className="min-w-0 font-sans text-lg font-medium break-words text-ink">
+                            {thread.title}
+                        </h2>
                         <Badge tone={threadStatusTone[thread.status]}>
                             {threadStatusLabel[thread.status]}
                         </Badge>
                     </div>
-                    <p className="mt-1 font-sans text-xs text-ink/50">
-                        發文者：{thread.author_username} ・ {formatDate(thread.created_at)}
+                    <p className="mt-1 font-sans text-sm text-copy-muted">
+                        發文者：{thread.author_username}・{formatDate(thread.created_at)}
                     </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-3">
-                    <button
+                <div className="flex shrink-0 flex-wrap items-center gap-3">
+                    <Button
                         type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="gap-1.5 whitespace-nowrap"
+                        aria-expanded={expanded}
                         onClick={toggle}
-                        className="inline-flex items-center gap-1 font-sans text-sm text-ink/70 hover:text-ink"
                     >
                         查看內容
                         {expanded ? (
-                            <ChevronUp className="h-4 w-4" aria-hidden />
+                            <ChevronUp className="size-4" aria-hidden />
                         ) : (
-                            <ChevronDown className="h-4 w-4" aria-hidden />
+                            <ChevronDown className="size-4" aria-hidden />
                         )}
-                    </button>
+                    </Button>
                     {!removed && !archived && (
-                        <button
-                            type="button"
-                            disabled={actionPending}
-                            onClick={() => void toggleLock()}
-                            className="inline-flex items-center gap-1 font-sans text-sm text-ink/70 hover:text-ink disabled:opacity-50"
-                        >
-                            {locked ? (
-                                <>
-                                    <Unlock className="h-4 w-4" aria-hidden />
-                                    重新開放回覆
-                                </>
-                            ) : (
-                                <>
-                                    <Lock className="h-4 w-4" aria-hidden />
-                                    關閉回覆
-                                </>
-                            )}
-                        </button>
-                    )}
-                    {!removed && !archived && (
-                        <button
-                            type="button"
-                            onClick={() => setArchiveConfirmOpen(true)}
-                            className="inline-flex items-center gap-1 font-sans text-sm text-ink/60 hover:text-ink hover:underline"
-                        >
-                            <Archive className="h-4 w-4" aria-hidden />
-                            封存
-                        </button>
-                    )}
-                    {!removed && !archived && (
-                        <button
-                            type="button"
-                            onClick={() => setDeleteConfirmOpen(true)}
-                            className="inline-flex items-center gap-1 font-sans text-sm text-red-600 hover:underline"
-                        >
-                            <Trash2 className="h-4 w-4" aria-hidden />
-                            刪除討論串
-                        </button>
+                        <>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="gap-1.5 whitespace-nowrap"
+                                disabled={actionPending}
+                                onClick={() => void toggleLock()}
+                            >
+                                {locked ? (
+                                    <>
+                                        <Unlock className="size-4" aria-hidden />
+                                        重新開放回覆
+                                    </>
+                                ) : (
+                                    <>
+                                        <Lock className="size-4" aria-hidden />
+                                        關閉回覆
+                                    </>
+                                )}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="gap-1.5 whitespace-nowrap"
+                                onClick={() => setArchiveConfirmOpen(true)}
+                            >
+                                <Archive className="size-4" aria-hidden />
+                                封存
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="danger"
+                                size="sm"
+                                className="gap-1.5 whitespace-nowrap"
+                                onClick={() => setDeleteConfirmOpen(true)}
+                            >
+                                <Trash2 className="size-4" aria-hidden />
+                                刪除討論串
+                            </Button>
+                        </>
                     )}
                 </div>
             </div>
 
             {actionError && (
-                <div className="px-4 pb-3">
+                <div className="px-4 pb-4 sm:px-5">
                     <ErrorText>{actionError}</ErrorText>
                 </div>
             )}
 
             {expanded && (
-                <div className="border-t border-ink/10 p-4">
+                <div className="border-t border-ink/10 p-4 sm:p-5">
                     {postsLoading ? (
                         <LoadingState />
                     ) : postsError ? (
                         <ErrorText>{postsError}</ErrorText>
                     ) : (posts ?? []).length === 0 ? (
-                        <EmptyState label="這則討論串還沒有回覆" />
+                        <EmptyState label="這則討論串還沒有回覆。" />
                     ) : (
-                        <div className="flex flex-col gap-2">
+                        <div className="flex flex-col gap-3">
                             {(posts ?? []).map((post) => (
                                 <PostRow
                                     key={post.id}
@@ -401,21 +410,20 @@ export default function ForumModerationView() {
     }, [mfaCode]);
 
     return (
-        <div className="flex flex-col gap-8">
-            <div>
-                <h1 className="font-serif text-2xl text-ink">論壇管理</h1>
-                <p className="mt-2 font-sans text-sm text-ink/60">
-                    發文與回覆已限制為通過身份驗證的帳號，每則討論串與回覆都記錄了發文者帳號，方便追查不當言論。「關閉回覆」會保留討論串內容但停止接受新回覆；「刪除」會把內容從公開論壇上移除；「封存」同樣會下架內容，僅管理員看得到，且無法透過介面復原。
-                </p>
-            </div>
+        <div className="flex flex-col gap-6 sm:gap-8">
+            <AdminPageHeader
+                group="內容審核"
+                title="論壇管理"
+                description="發文與回覆已限制為通過身分驗證的帳號，每則討論串與回覆都記錄了發文者帳號，方便追查不當言論。「關閉回覆」會保留討論串內容但停止接受新回覆；「刪除」會把內容從公開論壇上移除；「封存」同樣會下架內容，僅管理員看得到，且無法透過介面復原。"
+            />
 
             {error && <ErrorText>{error}</ErrorText>}
             {loading && !threads ? (
                 <LoadingState />
             ) : (threads ?? []).length === 0 ? (
-                <div className={panelClassName}>
-                    <EmptyState label="目前還沒有任何討論串" />
-                </div>
+                <AdminPanel>
+                    <EmptyState label="目前還沒有任何討論串。" />
+                </AdminPanel>
             ) : (
                 <div className="flex flex-col gap-3">
                     {(threads ?? []).map((thread) => (

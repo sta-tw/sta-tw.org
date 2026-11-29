@@ -26,12 +26,16 @@ import {
 } from "../lib/api/admin";
 import { ApiError } from "../lib/api/types";
 import { useAdmin } from "./admin-context";
+import Button from "../components/button";
+import { Card } from "../components/card";
+import Notice from "../components/notice";
+import { StatusBadge } from "../components/status";
 import {
+    AdminPageHeader,
     AdminPanel,
-    Badge,
     ErrorText,
-    formatDate as formatDateTime,
-    LoadingState
+    LoadingState,
+    formatDate as formatDateTime
 } from "./admin-ui";
 import { identityTypeLabels } from "../lib/api/profile";
 
@@ -80,7 +84,7 @@ const adminModules = [
     },
     {
         href: "/admin/mail-routes",
-        label: "Mail 分類",
+        label: "郵件分類",
         description: "管理 mail.sta-tw.org 的收件分類，對應 Discord 論壇頻道。",
         icon: MessageCircle,
         status: "open"
@@ -191,249 +195,243 @@ export default function AdminDashboardPage() {
     }
 
     return (
-        <div className="article-dots -mx-5 -my-8 flex min-h-full flex-col border-y border-ink/5 px-5 py-10 sm:-mx-6 sm:-my-8 sm:px-6 lg:-mx-16 lg:-my-10 lg:px-16 lg:py-12">
-            <div className="mx-auto flex w-full max-w-screen-xl flex-col gap-10">
-                <div className="flex flex-wrap items-end justify-between gap-4 border-b border-ink/10 pb-8">
-                    <div>
-                        <p className="font-sans text-sm text-ink/60">S.T.A 管理後台</p>
-                        <h1 className="mt-2 font-serif text-4xl tracking-[-0.04em] text-ink sm:text-5xl lg:text-6xl">
-                            管理總覽
-                        </h1>
-                        <p className="mt-3 max-w-2xl font-sans text-sm leading-6 text-ink/60 sm:text-base">
-                            從這裡進入各個管理模組，掌握平台資料與目前的系統狀態。
-                        </p>
-                    </div>
-                    {stats ? (
-                        <p className="font-sans text-xs text-copy-muted">
-                            資料截至 {formatDateTime(stats.generated_at)}
-                        </p>
-                    ) : null}
+        <AdminPageHeader
+            title="管理總覽"
+            description="從這裡進入各個管理模組，掌握平台資料與目前的系統狀態。"
+            actions={
+                stats ? (
+                    <p className="font-sans text-sm text-copy-muted">
+                        資料截至 {formatDateTime(stats.generated_at)}
+                    </p>
+                ) : null
+            }
+        >
+            <section aria-labelledby="admin-modules-title" className="flex flex-col gap-4">
+                <div>
+                    <h2
+                        id="admin-modules-title"
+                        className="font-sans text-xl font-medium text-ink sm:text-2xl"
+                    >
+                        管理模組
+                    </h2>
+                    <p className="mt-1 font-sans text-sm text-copy-muted">
+                        已開放的功能可以直接進入；其他模組會依照後端功能完成狀態陸續開放。
+                    </p>
                 </div>
-
-                <section className="flex flex-col gap-4">
-                    <div>
-                        <h2 className="font-serif text-2xl text-ink">管理模組</h2>
-                        <p className="mt-1 font-sans text-sm text-copy-muted">
-                            已開放的功能可以直接進入；其他模組會依照後端功能完成狀態陸續開放。
-                        </p>
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        {adminModules.map((module) => {
-                            const Icon = module.icon;
-                            const content = (
-                                <>
-                                    <div className="flex items-start justify-between gap-4">
-                                        <span
-                                            className={
-                                                module.status === "open"
-                                                    ? "flex h-10 w-10 items-center justify-center rounded-full bg-accent-yellow/70 text-ink"
-                                                    : "flex h-10 w-10 items-center justify-center rounded-full bg-ink/5 text-ink/50"
-                                            }
-                                        >
-                                            <Icon aria-hidden className="h-5 w-5" />
-                                        </span>
-                                        <Badge
-                                            tone={module.status === "open" ? "positive" : "neutral"}
-                                        >
-                                            {module.status === "open" ? "已開放" : "規劃中"}
-                                        </Badge>
-                                    </div>
-                                    <div className="mt-6 flex items-end justify-between gap-3">
-                                        <div>
-                                            <h3 className="font-serif text-xl text-ink">
-                                                {module.label}
-                                            </h3>
-                                            <p className="mt-2 font-sans text-sm leading-6 text-copy-muted">
-                                                {module.description}
-                                            </p>
-                                        </div>
-                                        {module.status === "open" ? (
-                                            <ArrowRight
-                                                aria-hidden
-                                                className="mb-1 h-5 w-5 shrink-0 text-ink/50 transition-transform group-hover:translate-x-1"
-                                            />
-                                        ) : null}
-                                    </div>
-                                </>
-                            );
-
-                            return "href" in module ? (
-                                <Link
-                                    key={module.label}
-                                    href={module.href}
-                                    className="group min-h-48 rounded-[var(--radius-panel)] border border-ink/10 bg-surface/80 p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-ink/20 hover:shadow-[var(--shadow-card)] sm:p-6"
-                                >
-                                    {content}
-                                </Link>
-                            ) : (
-                                <div
-                                    key={module.label}
-                                    className="min-h-48 rounded-[var(--radius-panel)] border border-ink/5 bg-surface/50 p-5 opacity-75 sm:p-6"
-                                >
-                                    {content}
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {adminModules.map((module) => {
+                        const Icon = module.icon;
+                        const content = (
+                            <>
+                                <div className="flex items-start justify-between gap-4">
+                                    <span
+                                        className={
+                                            module.status === "open"
+                                                ? "flex size-10 items-center justify-center rounded-full bg-accent-yellow text-ink"
+                                                : "flex size-10 items-center justify-center rounded-full bg-ink/5 text-copy-muted"
+                                        }
+                                    >
+                                        <Icon aria-hidden className="size-5" />
+                                    </span>
+                                    <StatusBadge
+                                        tone={module.status === "open" ? "success" : "neutral"}
+                                        size="sm"
+                                    >
+                                        {module.status === "open" ? "已開放" : "規劃中"}
+                                    </StatusBadge>
                                 </div>
-                            );
-                        })}
-                    </div>
-                </section>
+                                <div className="mt-6 flex items-end justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <h3 className="font-sans text-base font-medium text-ink">
+                                            {module.label}
+                                        </h3>
+                                        <p className="mt-2 font-sans text-sm leading-6 text-copy-muted">
+                                            {module.description}
+                                        </p>
+                                    </div>
+                                    {module.status === "open" ? (
+                                        <ArrowRight
+                                            aria-hidden
+                                            className="mb-1 size-5 shrink-0 text-copy-muted transition-transform group-hover:translate-x-1"
+                                        />
+                                    ) : null}
+                                </div>
+                            </>
+                        );
 
-                <AdminPanel className="sm:p-6">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
+                        return "href" in module ? (
+                            <Link
+                                key={module.label}
+                                href={module.href}
+                                className="group rounded-[var(--radius-panel)] border border-ink/10 bg-surface p-5 focus-ring transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-[var(--shadow-card)] sm:p-6"
+                            >
+                                {content}
+                            </Link>
+                        ) : (
+                            <div
+                                key={module.label}
+                                className="rounded-[var(--radius-panel)] border border-dashed border-ink/15 bg-surface p-5 opacity-75 sm:p-6"
+                            >
+                                {content}
+                            </div>
+                        );
+                    })}
+                </div>
+            </section>
+
+            <Card
+                title="系統設定"
+                description="管理員雙重驗證（MFA）"
+                actions={
+                    <Button
+                        type="button"
+                        variant={requireMfa ? "primary" : "secondary"}
+                        size="sm"
+                        onClick={() => void handleToggleRequireMfa()}
+                        disabled={requireMfa === null || mfaToggleBusy}
+                        className="whitespace-nowrap"
+                    >
+                        {requireMfa === null
+                            ? "載入中…"
+                            : mfaToggleBusy
+                              ? "更新中…"
+                              : requireMfa
+                                ? "已啟用（點擊關閉）"
+                                : "已關閉（點擊啟用）"}
+                    </Button>
+                }
+            >
+                <div className="mt-4 flex flex-col gap-3">
+                    <Notice tone="warning">
+                        目前前台還沒有綁定驗證器的畫面，開啟後會讓所有管理員帳號卡在無法通過的驗證步驟，建議在那個流程做好之前保持關閉。
+                    </Notice>
+                    <ErrorText>{mfaToggleError}</ErrorText>
+                </div>
+            </Card>
+
+            <ErrorText>{error}</ErrorText>
+
+            {!stats ? (
+                <LoadingState label="載入系統概況中…" />
+            ) : (
+                <>
+                    <section aria-labelledby="admin-stats-title" className="flex flex-col gap-4">
                         <div>
-                            <h2 className="font-serif text-xl text-ink">系統設定</h2>
-                            <p className="mt-2 max-w-xl font-sans text-sm leading-6 text-copy-muted">
-                                管理員雙重驗證（MFA）。目前前台還沒有綁定驗證器的畫面，開啟後會讓
-                                所有 admin
-                                帳號卡在無法通過的驗證步驟——建議在那個流程做好之前保持關閉。
+                            <h2
+                                id="admin-stats-title"
+                                className="font-sans text-xl font-medium text-ink sm:text-2xl"
+                            >
+                                系統概況
+                            </h2>
+                            <p className="mt-1 font-sans text-sm text-copy-muted">
+                                各服務目前的資料數量與處理狀態。
                             </p>
                         </div>
-                        <button
-                            type="button"
-                            onClick={() => void handleToggleRequireMfa()}
-                            disabled={requireMfa === null || mfaToggleBusy}
-                            className={
-                                requireMfa
-                                    ? "shrink-0 rounded-full bg-accent-green-strong px-4 py-2 font-sans text-sm font-bold text-ink transition-opacity disabled:opacity-50"
-                                    : "shrink-0 rounded-full border border-ink/15 bg-surface px-4 py-2 font-sans text-sm text-ink/70 transition-opacity hover:text-ink disabled:opacity-50"
-                            }
-                        >
-                            {requireMfa === null
-                                ? "載入中…"
-                                : mfaToggleBusy
-                                  ? "更新中…"
-                                  : requireMfa
-                                    ? "已啟用（點擊關閉）"
-                                    : "已關閉（點擊啟用）"}
-                        </button>
-                    </div>
-                    {mfaToggleError ? <ErrorText>{mfaToggleError}</ErrorText> : null}
-                </AdminPanel>
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            <StatGroup
+                                title="帳號"
+                                entries={[
+                                    ["總數", stats.accounts.total],
+                                    ["啟用中", stats.accounts.active],
+                                    ["已停權", stats.accounts.suspended],
+                                    ["信箱已驗證", stats.accounts.verified],
+                                    [identityTypeLabels.student, stats.accounts.students],
+                                    [identityTypeLabels.senior, stats.accounts.seniors],
+                                    [identityTypeLabels.parent, stats.accounts.parents],
+                                    [identityTypeLabels.educator, stats.accounts.educators]
+                                ]}
+                            />
+                            <StatGroup
+                                title="申請"
+                                entries={[
+                                    ["總數", stats.applications.total],
+                                    ["草稿", stats.applications.draft],
+                                    ["已確認", stats.applications.confirmed],
+                                    ["已撤回", stats.applications.withdrawn],
+                                    ["已封存", stats.applications.archived]
+                                ]}
+                            />
+                            <StatGroup
+                                title="心得文章"
+                                entries={[
+                                    ["總數", stats.experiences.total],
+                                    ["已發布", stats.experiences.published],
+                                    ["隱藏", stats.experiences.hidden],
+                                    ["已下架", stats.experiences.unpublished]
+                                ]}
+                            />
+                            <StatGroup
+                                title="論壇"
+                                entries={[
+                                    ["空間", stats.forum.spaces],
+                                    ["討論串", stats.forum.threads],
+                                    ["貼文", stats.forum.posts]
+                                ]}
+                            />
+                            <StatGroup
+                                title="聊天室"
+                                entries={[["閒聊訊息", stats.chat.lounge_messages]]}
+                            />
+                            <StatGroup
+                                title="客服單"
+                                entries={[
+                                    ["總數", stats.support_tickets.total],
+                                    ["處理中", stats.support_tickets.open],
+                                    ["已結案", stats.support_tickets.closed]
+                                ]}
+                            />
+                            <StatGroup
+                                title="身份驗證申請"
+                                entries={[
+                                    ["待審核", stats.verification_requests.pending],
+                                    ["已通過", stats.verification_requests.approved],
+                                    ["已拒絕", stats.verification_requests.rejected]
+                                ]}
+                            />
+                            <StatGroup
+                                title="放榜批次"
+                                entries={[
+                                    ["總數", stats.result_batches.total],
+                                    ["待審核", stats.result_batches.pending_review],
+                                    ["已發布", stats.result_batches.published]
+                                ]}
+                            />
+                            <StatGroup
+                                title="稽核紀錄"
+                                entries={[["總筆數", stats.audit_log.total]]}
+                            />
+                        </div>
+                    </section>
 
-                {error ? <ErrorText>{error}</ErrorText> : null}
-
-                {!stats ? (
-                    <LoadingState label="載入系統概況中…" />
-                ) : (
-                    <>
-                        <section className="flex flex-col gap-4">
-                            <div>
-                                <h2 className="font-serif text-2xl text-ink">系統概況</h2>
-                                <p className="mt-1 font-sans text-sm text-copy-muted">
-                                    各服務目前的資料數量與處理狀態。
-                                </p>
-                            </div>
-                            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                                <StatGroup
-                                    title="帳號"
-                                    entries={[
-                                        ["總數", stats.accounts.total],
-                                        ["啟用中", stats.accounts.active],
-                                        ["已停權", stats.accounts.suspended],
-                                        ["信箱已驗證", stats.accounts.verified],
-                                        [identityTypeLabels.student, stats.accounts.students],
-                                        [identityTypeLabels.senior, stats.accounts.seniors],
-                                        [identityTypeLabels.parent, stats.accounts.parents],
-                                        [identityTypeLabels.educator, stats.accounts.educators]
-                                    ]}
-                                />
-                                <StatGroup
-                                    title="申請"
-                                    entries={[
-                                        ["總數", stats.applications.total],
-                                        ["草稿", stats.applications.draft],
-                                        ["已確認", stats.applications.confirmed],
-                                        ["已撤回", stats.applications.withdrawn],
-                                        ["已封存", stats.applications.archived]
-                                    ]}
-                                />
-                                <StatGroup
-                                    title="心得文章"
-                                    entries={[
-                                        ["總數", stats.experiences.total],
-                                        ["已發布", stats.experiences.published],
-                                        ["隱藏", stats.experiences.hidden],
-                                        ["已下架", stats.experiences.unpublished]
-                                    ]}
-                                />
-                                <StatGroup
-                                    title="論壇"
-                                    entries={[
-                                        ["空間", stats.forum.spaces],
-                                        ["討論串", stats.forum.threads],
-                                        ["貼文", stats.forum.posts]
-                                    ]}
-                                />
-                                <StatGroup
-                                    title="聊天室"
-                                    entries={[["閒聊訊息", stats.chat.lounge_messages]]}
-                                />
-                                <StatGroup
-                                    title="客服單"
-                                    entries={[
-                                        ["總數", stats.support_tickets.total],
-                                        ["處理中", stats.support_tickets.open],
-                                        ["已結案", stats.support_tickets.closed]
-                                    ]}
-                                />
-                                <StatGroup
-                                    title="身份驗證申請"
-                                    entries={[
-                                        ["待審核", stats.verification_requests.pending],
-                                        ["已通過", stats.verification_requests.approved],
-                                        ["已拒絕", stats.verification_requests.rejected]
-                                    ]}
-                                />
-                                <StatGroup
-                                    title="放榜批次"
-                                    entries={[
-                                        ["總數", stats.result_batches.total],
-                                        ["待審核", stats.result_batches.pending_review],
-                                        ["已發布", stats.result_batches.published]
-                                    ]}
-                                />
-                                <StatGroup
-                                    title="稽核紀錄"
-                                    entries={[["總筆數", stats.audit_log.total]]}
-                                />
-                            </div>
-                        </section>
-
-                        <section className="flex flex-col gap-4">
-                            <h2 className="font-serif text-xl text-ink">背景佇列健康度</h2>
-                            <AdminPanel className="sm:p-6">
-                                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                                    <OutboxCard label="Email" health={stats.outbox.email} />
-                                    <OutboxCard
-                                        label="聊天室同步"
-                                        health={stats.outbox.chat_sync}
-                                    />
-                                    <OutboxCard
-                                        label="客服 Discord"
-                                        health={stats.outbox.support_discord}
-                                    />
-                                    <OutboxCard
-                                        label="意願通知"
-                                        health={stats.outbox.willingness_notifications}
-                                    />
-                                </div>
-                            </AdminPanel>
-                        </section>
-                    </>
-                )}
-            </div>
-        </div>
+                    <Card title="背景佇列健康度">
+                        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                            <OutboxCard label="電子郵件" health={stats.outbox.email} />
+                            <OutboxCard label="聊天室同步" health={stats.outbox.chat_sync} />
+                            <OutboxCard
+                                label="客服 Discord"
+                                health={stats.outbox.support_discord}
+                            />
+                            <OutboxCard
+                                label="意願通知"
+                                health={stats.outbox.willingness_notifications}
+                            />
+                        </div>
+                    </Card>
+                </>
+            )}
+        </AdminPageHeader>
     );
 }
 
 function StatGroup({ title, entries }: { title: string; entries: Array<[string, number]> }) {
     return (
         <AdminPanel className="sm:p-6">
-            <p className="font-serif text-lg text-ink">{title}</p>
+            <h3 className="font-sans text-base font-medium text-ink">{title}</h3>
             <dl className="mt-4 flex flex-col gap-2">
                 {entries.map(([label, value]) => (
                     <div key={label} className="flex items-baseline justify-between gap-3">
                         <dt className="font-sans text-sm text-copy-muted">{label}</dt>
-                        <dd className="font-sans text-lg font-bold text-ink">
+                        <dd className="font-sans text-lg font-medium text-ink">
                             {value.toLocaleString("zh-TW")}
                         </dd>
                     </div>
@@ -449,21 +447,36 @@ function OutboxCard({ label, health }: { label: string; health: OutboxHealth }) 
         <div
             className={
                 alert
-                    ? "rounded-[var(--radius-small)] border border-red-200 bg-red-50 p-4"
-                    : "rounded-[var(--radius-small)] border border-ink/10 p-4"
+                    ? "rounded-[var(--radius-control)] border border-danger/30 bg-danger/5 p-4"
+                    : "rounded-[var(--radius-control)] bg-ink/[0.03] p-4"
             }
         >
             <div className="flex items-center gap-2">
-                <p className="font-sans text-sm font-bold text-ink">{label}</p>
-                {alert ? <AlertTriangle aria-hidden className="h-4 w-4 text-red-600" /> : null}
+                <h3 className="font-sans text-base font-medium text-ink">{label}</h3>
+                {alert ? <AlertTriangle aria-hidden className="size-4 text-danger" /> : null}
             </div>
-            <div className="mt-2 flex flex-col gap-1 font-sans text-sm text-copy-muted">
-                <span>待處理 {health.pending}</span>
-                <span>失敗重試中 {health.failed}</span>
-                <span className={alert ? "font-bold text-red-600" : undefined}>
-                    放棄 {health.abandoned}
-                </span>
-            </div>
+            <dl className="mt-2 flex flex-col gap-1 font-sans text-sm text-copy-muted">
+                {(
+                    [
+                        ["待處理", health.pending],
+                        ["失敗重試中", health.failed],
+                        ["放棄", health.abandoned]
+                    ] as const
+                ).map(([name, value]) => (
+                    <div key={name} className="flex items-baseline justify-between gap-3">
+                        <dt>{name}</dt>
+                        <dd
+                            className={
+                                alert && name === "放棄"
+                                    ? "font-medium text-danger"
+                                    : "font-medium text-ink"
+                            }
+                        >
+                            {value.toLocaleString("zh-TW")}
+                        </dd>
+                    </div>
+                ))}
+            </dl>
         </div>
     );
 }

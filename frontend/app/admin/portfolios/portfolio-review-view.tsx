@@ -3,6 +3,10 @@
 import { useEffect, useState } from "react";
 import { Check, ExternalLink, Eye, FileText, Loader2, RefreshCw, X } from "lucide-react";
 import Button from "../../components/button";
+import Field from "../../components/field";
+import { Textarea } from "../../components/input";
+import Notice from "../../components/notice";
+import { StatusBadge, type BadgeTone } from "../../components/status";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/tabs";
 import { adminListPortfolios, reviewPortfolio } from "../../lib/api/admin";
 import {
@@ -16,15 +20,13 @@ import { formatBytes } from "../../lib/format";
 import { useAdmin } from "../admin-context";
 import {
     AdminDialog,
+    AdminPageHeader,
     AdminPanel,
-    Badge,
-    type BadgeTone,
     describeError,
     EmptyState,
     ErrorText,
     formatDate,
-    LoadingState,
-    textareaClass
+    LoadingState
 } from "../admin-ui";
 
 const PAGE_SIZE = 50;
@@ -47,9 +49,9 @@ const statusLabel: Record<PortfolioReviewStatus, string> = {
 
 const statusTone: Record<PortfolioReviewStatus, BadgeTone> = {
     draft: "neutral",
-    pending_review: "warning",
-    approved: "positive",
-    rejected: "negative"
+    pending_review: "pending",
+    approved: "success",
+    rejected: "danger"
 };
 
 const visibilityLabel: Record<Portfolio["visibility"], string> = {
@@ -122,19 +124,16 @@ export default function PortfolioReviewView() {
     }
 
     return (
-        <div className="flex flex-col gap-6">
-            <header className="flex flex-wrap items-end justify-between gap-4 border-b border-ink/10 pb-5">
-                <div>
-                    <p className="font-sans text-sm text-copy-muted">管理後台／內容審核</p>
-                    <h1 className="mt-2 font-serif text-hero-subtitle text-ink">備審審核</h1>
-                    <p className="mt-2 max-w-3xl font-sans text-sm leading-6 text-copy-muted">
-                        交換與公開備審送出後需經審核才會分享；請檢視每份 PDF 後再通過或退回。
-                    </p>
-                </div>
+        <AdminPageHeader
+            group="內容審核"
+            title="備審審核"
+            description="交換與公開備審送出後需經審核才會分享；請檢視每份 PDF 後再通過或退回。"
+            actions={
                 <Button
                     type="button"
                     variant="secondary"
-                    className="h-10 gap-2 px-4 text-sm"
+                    size="sm"
+                    className="gap-2"
                     disabled={loading}
                     onClick={() => setReloadKey((key) => key + 1)}
                 >
@@ -145,15 +144,12 @@ export default function PortfolioReviewView() {
                     )}
                     重新整理
                 </Button>
-            </header>
-
+            }
+        >
             {notice ? (
-                <p
-                    role="status"
-                    className="rounded-[var(--radius-small)] bg-accent-green-strong/40 px-4 py-3 font-sans text-sm text-ink"
-                >
+                <Notice tone="success" role="status">
                     {notice}
-                </p>
+                </Notice>
             ) : null}
 
             <Tabs value={status} onValueChange={changeStatus} className="flex flex-col gap-4">
@@ -162,7 +158,7 @@ export default function PortfolioReviewView() {
                         <TabsTrigger key={tab.value} value={tab.value}>
                             {tab.label}
                             {tab.value === status && !loading
-                                ? ` (${portfolios.length}${hasMore ? "+" : ""})`
+                                ? `（${portfolios.length}${hasMore ? "+" : ""}）`
                                 : ""}
                         </TabsTrigger>
                     ))}
@@ -190,7 +186,7 @@ export default function PortfolioReviewView() {
                                 <Button
                                     type="button"
                                     variant="secondary"
-                                    className="h-10 px-4 text-sm"
+                                    size="sm"
                                     disabled={loadingMore}
                                     onClick={() => void loadMore()}
                                 >
@@ -217,7 +213,7 @@ export default function PortfolioReviewView() {
                     setReloadKey((key) => key + 1);
                 }}
             />
-        </div>
+        </AdminPageHeader>
     );
 }
 
@@ -231,10 +227,10 @@ function PortfolioRow({
     const pending = portfolio.review_status === "pending_review";
     return (
         <AdminPanel className="p-0">
-            <article className="p-4 sm:p-5">
+            <article className="p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                        <h2 className="font-serif text-xl break-words text-ink">
+                        <h2 className="font-sans text-lg font-medium break-words text-ink">
                             {portfolioLabel(portfolio)}
                         </h2>
                         <p className="mt-1 font-sans text-sm text-copy-muted">
@@ -245,10 +241,10 @@ function PortfolioRow({
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone={statusTone[portfolio.review_status]}>
+                        <StatusBadge size="sm" tone={statusTone[portfolio.review_status]}>
                             {statusLabel[portfolio.review_status]}
-                        </Badge>
-                        <Badge>{visibilityLabel[portfolio.visibility]}</Badge>
+                        </StatusBadge>
+                        <StatusBadge size="sm">{visibilityLabel[portfolio.visibility]}</StatusBadge>
                     </div>
                 </div>
 
@@ -262,13 +258,15 @@ function PortfolioRow({
                 </dl>
 
                 {portfolio.rejection_reason ? (
-                    <p className="mt-4 rounded-[var(--radius-small)] bg-red-50 px-3 py-2 font-sans text-sm break-words text-red-800">
-                        退回原因：{portfolio.rejection_reason}
-                    </p>
+                    <Notice tone="danger" title="退回原因" className="mt-4">
+                        <span className="break-words whitespace-pre-wrap">
+                            {portfolio.rejection_reason}
+                        </span>
+                    </Notice>
                 ) : null}
 
                 <section className="mt-4 border-t border-ink/10 pt-4" aria-label="備審檔案">
-                    <h3 className="font-sans text-sm font-bold text-ink">
+                    <h3 className="font-sans text-base font-medium text-ink">
                         檔案（{portfolio.items.length}）
                     </h3>
                     {portfolio.items.length === 0 ? (
@@ -283,11 +281,12 @@ function PortfolioRow({
                 </section>
 
                 {pending ? (
-                    <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-ink/10 pt-4">
+                    <div className="mt-4 flex flex-wrap justify-end gap-3 border-t border-ink/10 pt-4">
                         <Button
                             type="button"
                             variant="secondary"
-                            className="h-10 gap-2 px-4 text-sm"
+                            size="sm"
+                            className="gap-2"
                             onClick={() => onReview(false)}
                         >
                             <X aria-hidden className="size-4" />
@@ -295,7 +294,8 @@ function PortfolioRow({
                         </Button>
                         <Button
                             type="button"
-                            className="h-10 gap-2 px-4 text-sm"
+                            size="sm"
+                            className="gap-2"
                             disabled={portfolio.items.length === 0}
                             onClick={() => onReview(true)}
                         >
@@ -339,7 +339,7 @@ function PortfolioItemRow({ item }: { item: PortfolioItem }) {
     }
 
     return (
-        <li className="rounded-[var(--radius-small)] border border-ink/10 bg-white/60 p-3">
+        <li className="rounded-[var(--radius-control)] bg-ink/[0.03] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 items-start gap-2">
                     <FileText aria-hidden className="mt-0.5 size-4 shrink-0 text-copy-muted" />
@@ -361,7 +361,7 @@ function PortfolioItemRow({ item }: { item: PortfolioItem }) {
                             target="_blank"
                             rel="noopener noreferrer"
                             referrerPolicy="no-referrer"
-                            className="inline-flex h-9 items-center gap-1.5 px-2 font-sans text-sm text-ink underline underline-offset-4"
+                            className="inline-flex h-10 items-center gap-1.5 px-2 font-sans text-sm text-ink underline underline-offset-4"
                         >
                             <ExternalLink aria-hidden className="size-4" />
                             開啟檔案
@@ -370,7 +370,8 @@ function PortfolioItemRow({ item }: { item: PortfolioItem }) {
                     <Button
                         type="button"
                         variant="secondary"
-                        className="h-9 gap-2 px-3 text-sm"
+                        size="sm"
+                        className="gap-2"
                         disabled={pending}
                         aria-label={`檢視 ${item.name}`}
                         onClick={() => void view()}
@@ -440,31 +441,28 @@ function ReviewDialog({
             }
         >
             {rejecting ? (
-                <label className="flex flex-col gap-1">
-                    <span className="font-sans text-xs text-copy-muted">退回原因（必填）</span>
-                    <textarea
-                        className={textareaClass}
+                <Field label="退回原因" required hint="說明需要修改的地方，作者會看到這段文字。">
+                    <Textarea
+                        className="min-h-24 text-sm"
                         rows={4}
                         maxLength={REASON_MAX_LENGTH}
                         value={reason}
                         onChange={(event) => setReason(event.target.value)}
-                        placeholder="說明需要修改的地方，作者會看到這段文字"
-                        required
                     />
-                </label>
+                </Field>
             ) : (
-                <p className="font-sans text-sm leading-6 text-ink/80">
+                <p className="font-sans text-sm leading-6 text-copy-muted">
                     通過後，這份備審會依作者選擇的方式（
                     {target ? visibilityLabel[target.portfolio.visibility] : ""}
                     ）分享給其他使用者。
                 </p>
             )}
             {error ? <ErrorText>{error}</ErrorText> : null}
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
                 <Button
                     type="button"
                     variant="secondary"
-                    className="h-10 px-4 text-sm"
+                    size="base"
                     disabled={pending}
                     onClick={onClose}
                 >
@@ -473,7 +471,8 @@ function ReviewDialog({
                 <Button
                     type="button"
                     variant={rejecting ? "danger" : "primary"}
-                    className="h-10 gap-2 px-4 text-sm"
+                    size="base"
+                    className="gap-2"
                     disabled={pending || (rejecting && !reason.trim())}
                     onClick={() => void submit()}
                 >
@@ -488,7 +487,7 @@ function ReviewDialog({
 function Detail({ label, value }: { label: string; value: string }) {
     return (
         <div className="min-w-0">
-            <dt className="font-sans text-xs font-bold tracking-wide text-copy-muted">{label}</dt>
+            <dt className="font-sans text-xs text-copy-muted">{label}</dt>
             <dd className="mt-1 font-sans text-sm leading-6 break-words text-ink">{value}</dd>
         </div>
     );

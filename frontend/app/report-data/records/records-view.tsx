@@ -254,8 +254,8 @@ export default function ReportDataRecordsView() {
         <main className="article-dots flex-1 border-y border-ink/5">
             <div className="mx-auto w-full max-w-screen-xl px-5 py-10 sm:px-6 sm:py-14 lg:px-16 lg:py-16">
                 <header className="mx-auto mb-8 max-w-3xl text-center sm:mb-10">
-                    <p className="font-sans text-sm font-bold tracking-[0.16em] text-ink/55">
-                        S.T.A COMMUNITY DATA
+                    <p className="font-sans text-sm font-bold tracking-[0.16em] text-copy-muted">
+                        社群招生資料
                     </p>
                     <h1 className="mt-3 font-serif text-4xl leading-tight tracking-[-0.04em] text-ink sm:text-5xl lg:text-6xl">
                         已收錄資料
