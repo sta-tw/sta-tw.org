@@ -18,17 +18,9 @@ import { useResource } from "../lib/use-resource";
 
 type Tab = "public" | "exchange";
 
-const tabs: { value: Tab; label: string; description: string }[] = [
-    {
-        value: "public",
-        label: "公開備審",
-        description: "學長姐公開分享的備審，所有人都能瀏覽與下載。"
-    },
-    {
-        value: "exchange",
-        label: "交換備審",
-        description: "僅在已驗證的特選生之間交換，分享自己的備審也能看到別人的。"
-    }
+const tabs: { value: Tab; label: string }[] = [
+    { value: "public", label: "公開備審" },
+    { value: "exchange", label: "交換備審" }
 ];
 
 export default function PortfolioBrowser() {
@@ -113,9 +105,6 @@ export default function PortfolioBrowser() {
                     </TabsList>
                     {tabs.map((item) => (
                         <TabsContent key={item.value} value={item.value} className="mt-5">
-                            <p className="font-sans text-sm text-copy-muted sm:text-base">
-                                {item.description}
-                            </p>
                             {tab === item.value && <PortfolioResults type={item.value} q={q} />}
                         </TabsContent>
                     ))}
