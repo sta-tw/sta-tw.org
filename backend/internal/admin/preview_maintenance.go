@@ -11,10 +11,10 @@ import (
 )
 
 // previewMaintenanceKey is the app_settings row behind the 特.tw preview
-// host's maintenance mode. While it is on, Caddy shows the maintenance page
-// to anyone without a valid session (see GET /api/v1/preview-gate); signed-in
-// users still reach the preview. A missing row counts as on, so a fresh
-// database never exposes the preview by accident.
+// host's mode switch. true = 開發版: admins see the dev_frontend/ build,
+// everyone else the maintenance page; false = 一般版: everyone sees the
+// frontend/ build (see GET /api/v1/preview-gate). A missing row counts as
+// 開發版, so a fresh database never exposes unfinished work by accident.
 const previewMaintenanceKey = "preview_maintenance_mode"
 
 func (h *Handler) previewMaintenanceEnabled(ctx context.Context) (enabled bool, updatedAt *time.Time, isSet bool, err error) {
@@ -88,8 +88,8 @@ func (h *Handler) setPreviewMaintenance(w http.ResponseWriter, r *http.Request) 
 
 // previewGate is Caddy's routing check for the preview host. The status
 // tells Caddy where to send the request; it never returns account data:
-//   - 204: serve the preview — maintenance is off (open to everyone) or an
-//     admin is signed in;
+//   - 200: 一般版 — serve the frontend/ build to everyone;
+//   - 204: 開發版 and an admin is signed in — serve the dev_frontend/ build;
 //   - 401 (not signed in) / 403 (signed in, not an admin): serve the
 //     maintenance page (login and static assets still reach the preview).
 func (h *Handler) previewGate(w http.ResponseWriter, r *http.Request) {
@@ -100,7 +100,7 @@ func (h *Handler) previewGate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !enabled {
-		w.WriteHeader(http.StatusNoContent)
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 	session, err := h.auth.Authenticate(r.Context(), r)
