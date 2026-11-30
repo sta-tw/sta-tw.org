@@ -303,7 +303,7 @@ export default function AdminDashboardPage() {
 
             <Card
                 title="預覽入口（特.tw）"
-                description="開發版：管理員登入後看到 dev_frontend，其他人看到維護頁。一般版：所有人看到 frontend。主站 sta-tw.org 不受影響。"
+                description="開發版：管理員登入後看到 dev_frontend，其他人看到維護頁。一般版：所有人看到與 sta-tw.org 相同的畫面。主站不受此開關影響。"
                 actions={
                     <Button
                         type="button"
@@ -333,7 +333,7 @@ export default function AdminDashboardPage() {
                             >
                                 {previewMaintenance
                                     ? "開發版（僅管理員，其他人看到維護頁）"
-                                    : "一般版（frontend）"}
+                                    : "一般版（與 sta-tw.org 相同）"}
                             </StatusBadge>
                         </p>
                     )}
