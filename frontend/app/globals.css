@@ -109,3 +109,9 @@ button:disabled {
     background-image: radial-gradient(circle, rgba(54, 53, 53, 0.08) 1.25px, transparent 1.25px);
     background-size: 20px 20px;
 }
+
+/* Standalone pages (the preview host's maintenance page) render without the
+   site navbar and footer; see site-chrome.tsx. */
+body:has([data-standalone-page]) [data-site-chrome] {
+    display: none;
+}

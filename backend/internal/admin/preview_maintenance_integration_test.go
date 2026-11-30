@@ -32,7 +32,7 @@ func TestPreviewMaintenanceSetting(t *testing.T) {
 		t.Fatalf("stored false = %v, set=%v, err=%v", enabled, isSet, err)
 	}
 
-	// With maintenance off the gate sends everyone to the stable site.
+	// 一般版: everyone gets the frontend/ build.
 	rec := httptest.NewRecorder()
 	h.previewGate(rec, httptest.NewRequest(http.MethodGet, "/api/v1/preview-gate", nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
@@ -45,5 +45,14 @@ func TestPreviewMaintenanceSetting(t *testing.T) {
 	enabled, _, _, err = h.previewMaintenanceEnabled(ctx)
 	if err != nil || !enabled {
 		t.Fatalf("stored true = %v, err=%v", enabled, err)
+	}
+
+	accountID := dbtest.InsertAccount(t, ctx, pool, "preview-gate-user")
+	if isAdmin, err := h.hasAdminRole(ctx, accountID); err != nil || isAdmin {
+		t.Fatalf("plain account admin = %v, err=%v", isAdmin, err)
+	}
+	adminID := dbtest.InsertAdmin(t, ctx, pool)
+	if isAdmin, err := h.hasAdminRole(ctx, adminID); err != nil || !isAdmin {
+		t.Fatalf("admin account admin = %v, err=%v", isAdmin, err)
 	}
 }

@@ -31,12 +31,13 @@ xn--w2x.tw {
 			}
 		}
 
-		# Maintenance mode is toggled in 管理總覽 (app_settings
-		# preview_maintenance_mode). GET /api/v1/preview-gate decides per request:
-		# 200 = mode off, serve the stable site; 204 = mode on and signed in,
-		# serve the preview; 401 = mode on, not signed in: login, the maintenance
-		# page and static assets come from the preview, everything else is
-		# redirected to /maintenance/.
+		# The mode is switched in 管理總覽 (app_settings preview_maintenance_mode)
+		# and GET /api/v1/preview-gate decides per request:
+		#   200 一般版 → the same frontend as sta-tw.org (frontend:3000) for everyone;
+		#   204 開發版, admin signed in → the dev_frontend/ build (sta-xn-dev-frontend);
+		#   401/403 開發版, not an admin → login and static assets from the
+		#   dev_frontend/ build, / shows its maintenance page (the URL stays /),
+		#   every other path redirects to /.
 		handle {
 			reverse_proxy api:8080 {
 				method GET
@@ -50,16 +51,21 @@ xn--w2x.tw {
 				}
 				@preview status 204
 				handle_response @preview {
-					reverse_proxy {$STA_XN_PREVIEW_UPSTREAM:sta-xn-pr15-frontend-20261128:3000}
+					reverse_proxy sta-xn-dev-frontend:3000
 				}
 				@maintenance status 401 403
 				handle_response @maintenance {
-					@previewPublic path /login /login/* /maintenance /maintenance/* /_next/* /favicon.ico /logo.svg /features/*
+					@previewPublic path /login /login/* /oauth/* /_next/* /favicon.ico /logo.svg /features/*
 					handle @previewPublic {
-						reverse_proxy {$STA_XN_PREVIEW_UPSTREAM:sta-xn-pr15-frontend-20261128:3000}
+						reverse_proxy sta-xn-dev-frontend:3000
+					}
+					@root path /
+					handle @root {
+						rewrite * /maintenance/
+						reverse_proxy sta-xn-dev-frontend:3000
 					}
 					handle {
-						redir * /maintenance/ 302
+						redir * / 302
 					}
 				}
 				@gateUnavailable status 5xx
@@ -67,7 +73,7 @@ xn--w2x.tw {
 					header Content-Type "text/html; charset=utf-8"
 					header Cache-Control "private, no-store, no-cache, max-age=0, must-revalidate"
 					header Cloudflare-CDN-Cache-Control "no-store"
-					respond `<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>平台維護中｜S.T.A</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f7f5;color:#18332d;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif}.card{width:min(92vw,540px);padding:52px 38px;border:1px solid #dce8e2;border-radius:24px;background:#fff;text-align:center;box-shadow:0 20px 60px #18332d12}h1{margin:0 0 16px;font-size:clamp(30px,7vw,42px);letter-spacing:.04em}p{margin:0 auto 28px;max-width:34em;color:#52665f;line-height:1.9}.badge{margin:0 auto 22px;display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:#e3f2ea;color:#27704f;font-size:26px}.actions{display:flex;justify-content:center;flex-wrap:wrap;gap:12px}.actions a{padding:11px 18px;border-radius:10px;background:#1d6b4d;color:#fff;text-decoration:none;font-weight:700}.actions a.secondary{background:#edf3ef;color:#315b49}</style></head><body><main class="card"><div class="badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/><path d="M12 14v3"/></svg></div><h1>平台維護中</h1><p>本平台正在進行維護與更新，請稍後再回來。正式服務目前可正常使用。</p><nav class="actions"><a href="/login/">維護人員登入</a><a class="secondary" href="https://sta-tw.org/">前往正式平台</a></nav></main></body></html>` 503
+					respond `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>維護中 | S.T.A 特殊選才資源網</title><style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{background:#fff;color:#363535;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow:hidden}.serif{font-family:"Noto Serif TC","Source Han Serif TC","PMingLiU",serif}main{position:relative;isolation:isolate;min-height:100svh;display:flex;flex-direction:column;overflow:hidden}.c{position:absolute;border-radius:50%;pointer-events:none;z-index:-1}.y{background:#ffe184;width:22rem;height:22rem;top:-6rem;left:-7rem}.g{background:#d9edbf;width:24rem;height:24rem;right:-10rem;bottom:-12rem}.w{position:absolute;z-index:-1;margin:0;white-space:nowrap;color:rgba(54,53,53,.1);font-size:clamp(4.5rem,8vw,6.9375rem);line-height:1.45;pointer-events:none;user-select:none}.w1{top:6rem;left:1.25rem}.w2{bottom:1rem;left:40%}header,section{width:100%;max-width:1280px;margin:0 auto;padding-left:1.25rem;padding-right:1.25rem}header{padding-top:1.25rem}.brand{color:#363535;text-decoration:none;font-size:1.125rem;letter-spacing:-.02em}.brand span{margin:0 .5rem}section{flex:1;display:flex;align-items:center;padding-top:4rem;padding-bottom:4rem}.box{max-width:48rem;display:flex;flex-direction:column;gap:2rem}.txt{display:flex;flex-direction:column;gap:1.25rem}.badge{width:fit-content;margin:0;padding:.5rem 1rem;border-radius:999px;background:#badaaf;font-weight:700;font-size:.875rem;letter-spacing:.08em}h1{margin:0;font-weight:400;font-size:clamp(1.5rem,4.8vw,4rem);line-height:1.16}p.d{margin:0;max-width:42rem;color:rgba(54,53,53,.7);font-weight:500;font-size:clamp(1rem,2vw,1.25rem);line-height:1.45}a.btn{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;height:3.25rem;padding:0 1.25rem;border-radius:1rem;background:#363535;color:#fff;font-weight:700;font-size:1.125rem;text-decoration:none;width:100%}a.btn:hover{background:#4a4949}@media(min-width:640px){.y{width:30rem;height:30rem}.g{width:34rem;height:34rem}.w1{left:2.5rem}header,section{padding-left:1.5rem;padding-right:1.5rem}.brand{font-size:1.5rem}section{padding-top:5rem;padding-bottom:5rem}.badge{font-size:1rem}a.btn{width:fit-content;min-width:9rem}}@media(min-width:1024px){.y{width:42rem;height:42rem;top:-8rem;left:-9rem}.g{width:48rem;height:48rem;right:-8rem;bottom:-18rem}.w1{left:4rem}header,section{padding-left:4rem;padding-right:4rem}section{padding-top:6rem;padding-bottom:6rem}}</style></head><body><main><div class="c y" aria-hidden="true"></div><div class="c g" aria-hidden="true"></div><p class="w w1 serif" aria-hidden="true">Dream it,</p><p class="w w2 serif" aria-hidden="true">and make it possible.</p><header><a class="brand serif" href="https://sta-tw.org/">S.T.A<span>|</span>特殊選才資源網</a></header><section><div class="box"><div class="txt"><p class="badge">維護中</p><h1 class="serif">功能開發與維護中</h1><p class="d">這個入口目前正在進行功能開發與維護，暫不開放瀏覽。請由主入口進入平臺，所有服務都照常運作。</p></div><div><a class="btn" href="https://sta-tw.org/"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>前往主入口</a></div></div></section></main></body></html>` 503
 				}
 			}
 		}
