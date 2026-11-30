@@ -33,7 +33,7 @@ xn--w2x.tw {
 
 		# The mode is switched in 管理總覽 (app_settings preview_maintenance_mode)
 		# and GET /api/v1/preview-gate decides per request:
-		#   200 一般版 → the frontend/ build (sta-xn-frontend) for everyone;
+		#   200 一般版 → the same frontend as sta-tw.org (frontend:3000) for everyone;
 		#   204 開發版, admin signed in → the dev_frontend/ build (sta-xn-dev-frontend);
 		#   401/403 開發版, not an admin → login and static assets from the
 		#   dev_frontend/ build, / shows its maintenance page (the URL stays /),
@@ -47,7 +47,7 @@ xn--w2x.tw {
 
 				@stable status 200
 				handle_response @stable {
-					reverse_proxy sta-xn-frontend:3000
+					reverse_proxy frontend:3000
 				}
 				@preview status 204
 				handle_response @preview {

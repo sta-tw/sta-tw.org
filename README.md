@@ -4,7 +4,7 @@ Monorepo for the STA backend and frontend.
 
 ## Structure
 - `backend/`: API server and services
-- `frontend/`: Next.js web app — the stable version (sta-tw.org; 特.tw 一般版)
+- `frontend/`: Next.js web app — the stable version (sta-tw.org; 特.tw 一般版 shares it)
 - `dev_frontend/`: the same app, where new frontend work happens (特.tw 開發版)
 - `api-docs.md`: API reference
 - `HOPPSCOTCH.md`: Hoppscotch integration guide
@@ -42,7 +42,7 @@ See `frontend/README.md` for app-specific details.
 | 資料夾 | 用途 | 部署到 |
 | --- | --- | --- |
 | `dev_frontend/` | 新功能都在這裡開發 | 特.tw「開發版」：僅管理員可看，其他人看到維護頁 |
-| `frontend/` | 穩定版 | 特.tw「一般版」（所有人）；團隊測完後才部署到 sta-tw.org |
+| `frontend/` | 穩定版 | sta-tw.org；特.tw「一般版」直接共用 sta-tw.org 的前端。團隊測完後才部署 |
 
 - 特.tw 顯示哪一版由後台「管理總覽 → 預覽入口（特.tw）」切換，由 Caddy 依
   `GET /api/v1/preview-gate` 決定（見 `backend/deploy/caddy/preview-host.Caddyfile.example`）。

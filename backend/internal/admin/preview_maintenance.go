@@ -13,7 +13,7 @@ import (
 // previewMaintenanceKey is the app_settings row behind the 特.tw preview
 // host's mode switch. true = 開發版: admins see the dev_frontend/ build,
 // everyone else the maintenance page; false = 一般版: everyone sees the
-// frontend/ build (see GET /api/v1/preview-gate). A missing row counts as
+// same frontend as sta-tw.org (see GET /api/v1/preview-gate). A missing row counts as
 // 開發版, so a fresh database never exposes unfinished work by accident.
 const previewMaintenanceKey = "preview_maintenance_mode"
 
@@ -88,7 +88,7 @@ func (h *Handler) setPreviewMaintenance(w http.ResponseWriter, r *http.Request) 
 
 // previewGate is Caddy's routing check for the preview host. The status
 // tells Caddy where to send the request; it never returns account data:
-//   - 200: 一般版 — serve the frontend/ build to everyone;
+//   - 200: 一般版 — serve sta-tw.org's frontend to everyone;
 //   - 204: 開發版 and an admin is signed in — serve the dev_frontend/ build;
 //   - 401 (not signed in) / 403 (signed in, not an admin): serve the
 //     maintenance page (login and static assets still reach the preview).
