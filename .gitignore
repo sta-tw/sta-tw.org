@@ -16,7 +16,7 @@ dist/
 dist-ssr/
 .npm/
 
-# Next.js (frontend)
+# Next.js (frontend, dev_frontend)
 /frontend/.next/
 /frontend/.open-next/
 /frontend/out/
@@ -34,6 +34,21 @@ dist-ssr/
 
 # Frontend tooling cache
 frontend/.tanstack/tmp/
+/dev_frontend/.next/
+/dev_frontend/.open-next/
+/dev_frontend/out/
+/dev_frontend/.vercel
+/dev_frontend/.pnp
+/dev_frontend/.pnp.*
+/dev_frontend/.yarn/*
+!/dev_frontend/.yarn/patches
+!/dev_frontend/.yarn/plugins
+!/dev_frontend/.yarn/releases
+!/dev_frontend/.yarn/versions
+/dev_frontend/coverage
+/dev_frontend/build
+/dev_frontend/next-env.d.ts
+dev_frontend/.tanstack/tmp/
 
 # Logs
 *.log

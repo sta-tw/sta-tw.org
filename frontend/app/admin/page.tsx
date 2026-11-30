@@ -303,7 +303,7 @@ export default function AdminDashboardPage() {
 
             <Card
                 title="預覽入口（特.tw）"
-                description="開啟維護模式：未登入的訪客看到維護頁，登入後可瀏覽最新預覽版本。關閉：特.tw 與主站相同，顯示穩定版。"
+                description="開發版：管理員登入後看到 dev_frontend，其他人看到維護頁。一般版：所有人看到與 sta-tw.org 相同的畫面。主站不受此開關影響。"
                 actions={
                     <Button
                         type="button"
@@ -318,8 +318,8 @@ export default function AdminDashboardPage() {
                             : previewBusy
                               ? "更新中…"
                               : previewMaintenance
-                                ? "關閉維護模式"
-                                : "開啟維護模式"}
+                                ? "切換到一般版"
+                                : "切換到開發版"}
                     </Button>
                 }
             >
@@ -332,8 +332,8 @@ export default function AdminDashboardPage() {
                                 size="sm"
                             >
                                 {previewMaintenance
-                                    ? "維護中（登入可看預覽）"
-                                    : "一般模式（與主站相同）"}
+                                    ? "開發版（僅管理員，其他人看到維護頁）"
+                                    : "一般版（與 sta-tw.org 相同）"}
                             </StatusBadge>
                         </p>
                     )}

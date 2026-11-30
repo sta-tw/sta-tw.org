@@ -4,7 +4,8 @@ Monorepo for the STA backend and frontend.
 
 ## Structure
 - `backend/`: API server and services
-- `frontend/`: Next.js web app
+- `frontend/`: Next.js web app — the stable version (sta-tw.org; 特.tw 一般版 shares it)
+- `dev_frontend/`: the same app, where new frontend work happens (特.tw 開發版)
 - `api-docs.md`: API reference
 - `HOPPSCOTCH.md`: Hoppscotch integration guide
 
@@ -35,6 +36,20 @@ local-dev and production quick starts.
 
 ## Frontend
 See `frontend/README.md` for app-specific details.
+
+### frontend/ 與 dev_frontend/
+
+| 資料夾 | 用途 | 部署到 |
+| --- | --- | --- |
+| `dev_frontend/` | 新功能都在這裡開發 | 特.tw「開發版」：僅管理員可看，其他人看到維護頁 |
+| `frontend/` | 穩定版 | sta-tw.org；特.tw「一般版」直接共用 sta-tw.org 的前端。團隊測完後才部署 |
+
+- 特.tw 顯示哪一版由後台「管理總覽 → 預覽入口（特.tw）」切換，由 Caddy 依
+  `GET /api/v1/preview-gate` 決定（見 `backend/deploy/caddy/preview-host.Caddyfile.example`）。
+- 開發版測完要升級時，把 `dev_frontend/` 的變更帶進 `frontend/`（同一個 PR 或
+  另開 PR），兩個資料夾的檔案結構保持一致。
+- 映像檔用同一份 Dockerfile，以 `--build-arg FRONTEND_DIR=dev_frontend`
+  選擇資料夾（預設 `frontend`）。
 
 ## Backend
 Use `backend/.env.example` as a reference for environment variables.
