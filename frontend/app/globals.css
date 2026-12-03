@@ -16,6 +16,11 @@
     --accent-yellow-deep: #f6bd42;
     --accent-green: #d9edbf;
     --accent-green-strong: #badaaf;
+    --callout-green: #91ad7a;
+    --callout-blue: #8ca9b9;
+    --callout-violet: #a798ba;
+    --callout-orange: #c49269;
+    --callout-red: #c47d7d;
     --radius-control: 1rem;
     --radius-panel: 2rem;
     --radius-small: 0.75rem;
@@ -57,6 +62,12 @@
     --color-accent-yellow-deep: var(--accent-yellow-deep);
     --color-accent-green: var(--accent-green);
     --color-accent-green-strong: var(--accent-green-strong);
+    --color-callout-warning: var(--accent-yellow-deep);
+    --color-callout-note: var(--callout-blue);
+    --color-callout-tip: var(--callout-green);
+    --color-callout-important: var(--callout-violet);
+    --color-callout-caution: var(--callout-orange);
+    --color-callout-danger: var(--callout-red);
     --color-copy-muted: var(--copy-muted);
     --color-danger: var(--danger);
     --color-disabled: var(--disabled);
