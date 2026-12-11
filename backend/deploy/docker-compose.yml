@@ -171,6 +171,13 @@ services:
 
   prometheus:
     image: prom/prometheus:latest
+    # Keep 30 days of history (default is 15) so CPU/RAM trends by container
+    # are visible on the dashboard. --config.file and --storage.tsdb.path
+    # must be restated because `command` replaces the image's defaults.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus

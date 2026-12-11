@@ -4,59 +4,520 @@
   "title": "STA API",
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
-  "time": { "from": "now-6h", "to": "now" },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
   "panels": [
     {
       "id": 1,
       "title": "Request rate by route",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "PBFA97CFB590B2093" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
       "targets": [
-        { "expr": "sum by (route) (rate(sta_http_requests_total[5m]))", "legendFormat": "{{route}}", "refId": "A" }
+        {
+          "expr": "sum by (route) (rate(sta_http_requests_total[5m]))",
+          "legendFormat": "{{route}}",
+          "refId": "A"
+        }
       ]
     },
     {
       "id": 2,
       "title": "Error rate (4xx/5xx) by route",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "PBFA97CFB590B2093" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
       "targets": [
-        { "expr": "sum by (route) (rate(sta_http_requests_total{status=~\"4..|5..\"}[5m]))", "legendFormat": "{{route}}", "refId": "A" }
+        {
+          "expr": "sum by (route) (rate(sta_http_requests_total{status=~\"4..|5..\"}[5m]))",
+          "legendFormat": "{{route}}",
+          "refId": "A"
+        }
       ]
     },
     {
       "id": 3,
       "title": "p95 latency by route",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
-      "datasource": { "type": "prometheus", "uid": "PBFA97CFB590B2093" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
       "targets": [
-        { "expr": "histogram_quantile(0.95, sum by (route, le) (rate(sta_http_request_duration_seconds_bucket[5m])))", "legendFormat": "{{route}}", "refId": "A" }
+        {
+          "expr": "histogram_quantile(0.95, sum by (route, le) (rate(sta_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{route}}",
+          "refId": "A"
+        }
       ]
     },
     {
       "id": 4,
       "title": "Total request rate",
       "type": "stat",
-      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 8 },
-      "datasource": { "type": "prometheus", "uid": "PBFA97CFB590B2093" },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
       "targets": [
-        { "expr": "sum(rate(sta_http_requests_total[5m]))", "refId": "A" }
+        {
+          "expr": "sum(rate(sta_http_requests_total[5m]))",
+          "refId": "A"
+        }
       ]
     },
     {
       "id": 5,
       "title": "Goroutines",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 8 },
-      "datasource": { "type": "prometheus", "uid": "PBFA97CFB590B2093" },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
       "targets": [
-        { "expr": "go_goroutines{job=\"api\"}", "refId": "A" }
+        {
+          "expr": "go_goroutines{job=\"api\"}",
+          "refId": "A"
+        }
       ]
+    },
+    {
+      "id": 6,
+      "title": "主機 CPU 使用率",
+      "type": "stat",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "100 * rate(container_cpu_usage_seconds_total{id=\"/\",job=\"cadvisor\"}[5m]) / on(instance) machine_cpu_cores{job=\"cadvisor\"}",
+          "instant": true,
+          "range": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "主機記憶體使用率",
+      "type": "stat",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "100 * container_memory_working_set_bytes{id=\"/\",job=\"cadvisor\"} / on(instance) machine_memory_bytes{job=\"cadvisor\"}",
+          "instant": true,
+          "range": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "主機磁碟使用率",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "100 * container_fs_usage_bytes{id=\"/\",job=\"cadvisor\",device=~\"/dev/(sd|vd|xvd|nvme|mmcblk|mapper).*\"} / on(instance,device) container_fs_limit_bytes{id=\"/\",job=\"cadvisor\",device=~\"/dev/(sd|vd|xvd|nvme|mmcblk|mapper).*\"}",
+          "legendFormat": "{{device}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "主機網路流量",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (interface) (rate(container_network_receive_bytes_total{id=\"/\",job=\"cadvisor\",interface!=\"lo\"}[5m]))",
+          "legendFormat": "Receive {{interface}}",
+          "refId": "A"
+        },
+        {
+          "editorMode": "code",
+          "expr": "sum by (interface) (rate(container_network_transmit_bytes_total{id=\"/\",job=\"cadvisor\",interface!=\"lo\"}[5m]))",
+          "legendFormat": "Transmit {{interface}}",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "各容器記憶體（7 天，依容器 ID 前 12 碼）",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 1,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (cid) (label_replace(container_memory_working_set_bytes{job=\"cadvisor\",id=~\"/system.slice/docker-.+\\\\.scope\"},\"cid\",\"$1\",\"id\",\"/system.slice/docker-(.{12}).*\"))",
+          "legendFormat": "{{cid}}",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": "7d"
+    },
+    {
+      "id": 11,
+      "title": "各容器 CPU（7 天，依容器 ID 前 12 碼）",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (cid) (label_replace(rate(container_cpu_usage_seconds_total{job=\"cadvisor\",id=~\"/system.slice/docker-.+\\\\.scope\"}[5m]),\"cid\",\"$1\",\"id\",\"/system.slice/docker-(.{12}).*\"))",
+          "legendFormat": "{{cid}}",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": "7d"
+    },
+    {
+      "id": 12,
+      "title": "主機 CPU 使用率（7 天）",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "100 * rate(container_cpu_usage_seconds_total{id=\"/\",job=\"cadvisor\"}[5m]) / on(instance) machine_cpu_cores{job=\"cadvisor\"}",
+          "legendFormat": "主機 CPU",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": "7d"
+    },
+    {
+      "id": 13,
+      "title": "主機記憶體使用率（7 天）",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "100 * container_memory_working_set_bytes{id=\"/\",job=\"cadvisor\"} / on(instance) machine_memory_bytes{job=\"cadvisor\"}",
+          "legendFormat": "主機記憶體",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": "7d"
+    },
+    {
+      "id": 14,
+      "title": "容器重啟次數（每日，依容器 ID 前 12 碼）",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 48
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 1,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "expr": "sum by (cid) (label_replace(changes(container_start_time_seconds{job=\"cadvisor\",id=~\"/system.slice/docker-.+\\\\.scope\"}[1d]),\"cid\",\"$1\",\"id\",\"/system.slice/docker-(.{12}).*\"))",
+          "legendFormat": "{{cid}}",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": "7d"
     }
   ]
 }
