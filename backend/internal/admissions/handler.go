@@ -246,37 +246,53 @@ func (h *Handler) getProgram(w http.ResponseWriter, r *http.Request) {
 }
 
 func parseProgramQuery(r *http.Request) (ProgramQuery, error) {
-	year, err := parseYear(r.URL.Query().Get("academic_year"))
+	params := r.URL.Query()
+	year, err := parseYear(params.Get("academic_year"))
 	if err != nil {
 		return ProgramQuery{}, err
 	}
-	schoolCode := strings.TrimSpace(r.URL.Query().Get("school_code"))
+	schoolCode := strings.TrimSpace(params.Get("school_code"))
 	if schoolCode != "" && !codePattern.MatchString(schoolCode) {
 		return ProgramQuery{}, ErrInvalidProgram
 	}
-	programCode := strings.TrimSpace(r.URL.Query().Get("program_code"))
+	programCode := strings.TrimSpace(params.Get("program_code"))
 	if programCode != "" && !codePattern.MatchString(programCode) {
 		return ProgramQuery{}, ErrInvalidProgram
 	}
-	search := strings.TrimSpace(r.URL.Query().Get("q"))
+	search := strings.TrimSpace(params.Get("q"))
 	if len(search) > 100 {
 		return ProgramQuery{}, ErrInvalidProgram
 	}
+	allYears := false
+	if values, present := params["all_years"]; present {
+		if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
+			return ProgramQuery{}, ErrInvalidProgram
+		}
+		allYears = values[0] == "true"
+	}
+	if allYears && (hasQueryParameter(params, "academic_year") || hasQueryParameter(params, "program_code")) {
+		return ProgramQuery{}, ErrInvalidProgram
+	}
 	limit := 50
-	if raw := r.URL.Query().Get("limit"); raw != "" {
+	if raw := params.Get("limit"); raw != "" {
 		limit, err = strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 500 {
 			return ProgramQuery{}, ErrInvalidProgram
 		}
 	}
 	offset := 0
-	if raw := r.URL.Query().Get("offset"); raw != "" {
+	if raw := params.Get("offset"); raw != "" {
 		offset, err = strconv.Atoi(raw)
 		if err != nil || offset < 0 || offset > 10000 {
 			return ProgramQuery{}, ErrInvalidProgram
 		}
 	}
-	return ProgramQuery{AcademicYear: year, SchoolCode: schoolCode, ProgramCode: programCode, Search: search, Limit: limit, Offset: offset}, nil
+	return ProgramQuery{AcademicYear: year, SchoolCode: schoolCode, ProgramCode: programCode, Search: search, AllYears: allYears, Limit: limit, Offset: offset}, nil
+}
+
+func hasQueryParameter(params url.Values, name string) bool {
+	_, present := params[name]
+	return present
 }
 
 func parseBrochureSearchQuery(r *http.Request) (BrochureSearchQuery, error) {

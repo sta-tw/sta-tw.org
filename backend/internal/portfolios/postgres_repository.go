@@ -14,20 +14,20 @@ import (
 
 type Repository interface {
 	IsAdmin(context.Context, uuid.UUID) (bool, error)
-	HasApprovedShare(context.Context, uuid.UUID) (bool, error)
+	HasApprovedShare(context.Context, uuid.UUID, int) (bool, error)
 	ListMine(context.Context, uuid.UUID) ([]Portfolio, error)
 	GetMine(context.Context, uuid.UUID, uuid.UUID) (Portfolio, error)
 	Create(context.Context, uuid.UUID, uuid.UUID, SaveData) (Portfolio, error)
 	Update(context.Context, uuid.UUID, uuid.UUID, SaveData) (Portfolio, []string, error)
 	Submit(context.Context, uuid.UUID, uuid.UUID) (Portfolio, error)
 	Delete(context.Context, uuid.UUID, uuid.UUID) ([]string, error)
-	Browse(context.Context, uuid.UUID, string, []string) ([]Portfolio, error)
+	Browse(context.Context, uuid.UUID, string, []string, bool) ([]Portfolio, error)
 	PublicAccount(context.Context, string) (PublicAccount, error)
 	ListUserPublic(context.Context, uuid.UUID, uuid.UUID) ([]Portfolio, error)
 	GetAccess(context.Context, uuid.UUID) (Access, error)
 	SetLike(context.Context, uuid.UUID, uuid.UUID, bool) (bool, error)
 	SetSaved(context.Context, uuid.UUID, uuid.UUID, bool) error
-	ListSaved(context.Context, uuid.UUID, bool) ([]Portfolio, error)
+	ListSaved(context.Context, uuid.UUID, bool, bool) ([]Portfolio, error)
 	GetItemFile(context.Context, uuid.UUID) (ItemFile, error)
 	ListAdmin(context.Context, uuid.UUID, AdminQuery) ([]Portfolio, error)
 	Review(context.Context, uuid.UUID, uuid.UUID, bool, string) (Portfolio, error)
@@ -76,13 +76,9 @@ func (r *PostgresRepository) IsAdmin(ctx context.Context, accountID uuid.UUID) (
 	return exists, err
 }
 
-func (r *PostgresRepository) HasApprovedShare(ctx context.Context, accountID uuid.UUID) (bool, error) {
+func (r *PostgresRepository) HasApprovedShare(ctx context.Context, accountID uuid.UUID, year int) (bool, error) {
 	var exists bool
-	err := r.pool.QueryRow(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM portfolios
-			WHERE account_id = $1 AND review_status = 'approved' AND visibility IN ('exchange', 'public')
-		)`, accountID).Scan(&exists)
+	err := r.pool.QueryRow(ctx, `SELECT portfolio_exchange_share($1, $2::smallint)`, accountID, year).Scan(&exists)
 	return exists, err
 }
 
@@ -312,12 +308,17 @@ func (r *PostgresRepository) Delete(ctx context.Context, accountID, portfolioID 
 	return keys, nil
 }
 
-func (r *PostgresRepository) Browse(ctx context.Context, viewerID uuid.UUID, visibility string, terms []string) ([]Portfolio, error) {
+func (r *PostgresRepository) Browse(ctx context.Context, viewerID uuid.UUID, visibility string, terms []string, admin bool) ([]Portfolio, error) {
 	if visibility != VisibilityExchange && visibility != VisibilityPublic {
 		return nil, ErrInvalidQuery
 	}
-	args := []any{viewerID, visibility}
-	conditions := []string{`p.review_status = 'approved'`, `a.account_status = 'active'`, `p.visibility = $2`}
+	args := []any{viewerID, visibility, admin}
+	conditions := []string{`p.review_status = 'approved'`, `a.account_status = 'active'`, `(
+        ($2 = 'public' AND p.visibility IN ('public', 'public_exchange'))
+        OR ($2 = 'exchange' AND p.visibility IN ('exchange', 'public_exchange')
+            AND ($3::boolean OR (portfolio_verified_cohort(p.account_id, p.academic_year)
+            AND portfolio_exchange_share($1, p.academic_year))))
+    )`}
 	haystack := `replace(lower(p.school_name || ' ' || p.program_name || ' ' || ` + authorNameExpression + `), '臺', '台')`
 	for _, term := range terms {
 		args = append(args, term)
@@ -343,7 +344,7 @@ func (r *PostgresRepository) PublicAccount(ctx context.Context, username string)
 
 func (r *PostgresRepository) ListUserPublic(ctx context.Context, viewerID, ownerID uuid.UUID) ([]Portfolio, error) {
 	return listPortfolios(ctx, r.pool, portfolioSelect+`
-		WHERE p.account_id = $2 AND p.review_status = 'approved' AND p.visibility = 'public' AND a.account_status = 'active'
+		WHERE p.account_id = $2 AND p.review_status = 'approved' AND p.visibility IN ('public', 'public_exchange') AND a.account_status = 'active'
 		ORDER BY p.updated_at DESC, p.id
 	`, viewerID, ownerID)
 }
@@ -351,10 +352,11 @@ func (r *PostgresRepository) ListUserPublic(ctx context.Context, viewerID, owner
 func (r *PostgresRepository) GetAccess(ctx context.Context, portfolioID uuid.UUID) (Access, error) {
 	access := Access{PortfolioID: portfolioID}
 	err := r.pool.QueryRow(ctx, `
-		SELECT p.account_id, p.visibility, p.review_status, a.account_status = 'active'
+		SELECT p.account_id, p.visibility, p.review_status, p.academic_year, a.account_status = 'active'
+            AND (p.visibility <> 'exchange' OR portfolio_verified_cohort(p.account_id, p.academic_year))
 		FROM portfolios p JOIN accounts a ON a.id = p.account_id
 		WHERE p.id = $1
-	`, portfolioID).Scan(&access.OwnerAccountID, &access.Visibility, &access.ReviewStatus, &access.AuthorActive)
+	`, portfolioID).Scan(&access.OwnerAccountID, &access.Visibility, &access.ReviewStatus, &access.AcademicYear, &access.AuthorActive)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Access{}, ErrNotFound
 	}
@@ -387,26 +389,29 @@ func (r *PostgresRepository) SetSaved(ctx context.Context, accountID, portfolioI
 
 // ListSaved returns bookmarks that are still visible to the viewer; the
 // predicate mirrors CanView.
-func (r *PostgresRepository) ListSaved(ctx context.Context, viewerID uuid.UUID, exchangeEligible bool) ([]Portfolio, error) {
+func (r *PostgresRepository) ListSaved(ctx context.Context, viewerID uuid.UUID, exchangeEligible, admin bool) ([]Portfolio, error) {
 	return listPortfolios(ctx, r.pool, portfolioSelect+`
 		JOIN saved_portfolios sp ON sp.portfolio_id = p.id AND sp.account_id = $1
-		WHERE p.account_id = $1 OR (
+		WHERE $3::boolean OR p.account_id = $1 OR (
 			p.review_status = 'approved' AND a.account_status = 'active'
-			AND (p.visibility = 'public' OR (p.visibility = 'exchange' AND $2::boolean))
+			AND (p.visibility IN ('public', 'public_exchange') OR (p.visibility = 'exchange' AND $2::boolean
+                AND portfolio_verified_cohort(p.account_id, p.academic_year)
+                AND portfolio_exchange_share($1, p.academic_year)))
 		)
 		ORDER BY sp.created_at DESC, p.id
-	`, viewerID, exchangeEligible)
+	`, viewerID, exchangeEligible, admin)
 }
 
 func (r *PostgresRepository) GetItemFile(ctx context.Context, itemID uuid.UUID) (ItemFile, error) {
 	file := ItemFile{ItemID: itemID}
 	err := r.pool.QueryRow(ctx, `
-		SELECT i.portfolio_id, i.storage_key, p.account_id, p.visibility, p.review_status, a.account_status = 'active'
+		SELECT i.portfolio_id, i.storage_key, p.account_id, p.visibility, p.review_status, p.academic_year, a.account_status = 'active'
+            AND (p.visibility <> 'exchange' OR portfolio_verified_cohort(p.account_id, p.academic_year))
 		FROM portfolio_items i
 		JOIN portfolios p ON p.id = i.portfolio_id
 		JOIN accounts a ON a.id = p.account_id
 		WHERE i.id = $1
-	`, itemID).Scan(&file.PortfolioID, &file.StorageKey, &file.Access.OwnerAccountID, &file.Access.Visibility, &file.Access.ReviewStatus, &file.Access.AuthorActive)
+	`, itemID).Scan(&file.PortfolioID, &file.StorageKey, &file.Access.OwnerAccountID, &file.Access.Visibility, &file.Access.ReviewStatus, &file.Access.AcademicYear, &file.Access.AuthorActive)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ItemFile{}, ErrNotFound
 	}

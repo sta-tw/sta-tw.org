@@ -46,9 +46,12 @@ func (w *EmailWorker) ProcessOnce(ctx context.Context) error {
 				decryptErr = json.Unmarshal([]byte(payloadText), &payload)
 			}
 			message = email.Message{To: recipient, Subject: payload.Subject, Text: payload.Text, HTML: payload.HTML}
+			if payload.Subject == activationEmailSubject {
+				message.MessageID = "<sta-activation-" + task.ID.String() + "@mail.sta-tw.org>"
+			}
 		}
 		if decryptErr != nil {
-			if markErr := w.Store.MarkEmailFailed(ctx, task.ID, safeEmailError(decryptErr)); markErr != nil && firstErr == nil {
+			if markErr := w.Store.MarkEmailFailed(ctx, task.ID, task.Attempt, safeEmailError(decryptErr)); markErr != nil && firstErr == nil {
 				firstErr = markErr
 			}
 			if firstErr == nil {
@@ -57,7 +60,7 @@ func (w *EmailWorker) ProcessOnce(ctx context.Context) error {
 			continue
 		}
 		if err := w.Sender.Send(ctx, message); err != nil {
-			if markErr := w.Store.MarkEmailFailed(ctx, task.ID, safeEmailError(err)); markErr != nil && firstErr == nil {
+			if markErr := w.Store.MarkEmailFailed(ctx, task.ID, task.Attempt, safeEmailError(err)); markErr != nil && firstErr == nil {
 				firstErr = markErr
 			}
 			if firstErr == nil {
@@ -65,8 +68,8 @@ func (w *EmailWorker) ProcessOnce(ctx context.Context) error {
 			}
 			continue
 		}
-		if err := w.Store.MarkEmailSent(ctx, task.ID); err != nil {
-			if markErr := w.Store.MarkEmailFailed(ctx, task.ID, safeEmailError(err)); markErr != nil && firstErr == nil {
+		if err := w.Store.MarkEmailSent(ctx, task.ID, task.Attempt); err != nil {
+			if markErr := w.Store.MarkEmailFailed(ctx, task.ID, task.Attempt, safeEmailError(err)); markErr != nil && firstErr == nil {
 				firstErr = markErr
 			}
 			if firstErr == nil {
@@ -98,7 +101,7 @@ func (w *EmailWorker) processInquiryNotifications(ctx context.Context) error {
 		}
 		key := "willingness:" + task.ID.String()
 		if _, notifyErr := w.Notifier.Notify(ctx, task.AccountID, KindWillingness, key, title, body, "/account/results/"); notifyErr != nil {
-			if markErr := w.InquiryStore.MarkInquiryNotificationFailed(ctx, task.ID, safeEmailError(notifyErr)); markErr != nil && firstErr == nil {
+			if markErr := w.InquiryStore.MarkInquiryNotificationFailed(ctx, task.ID, task.Attempt, safeEmailError(notifyErr)); markErr != nil && firstErr == nil {
 				firstErr = markErr
 			}
 			if firstErr == nil {
@@ -106,7 +109,7 @@ func (w *EmailWorker) processInquiryNotifications(ctx context.Context) error {
 			}
 			continue
 		}
-		if err := w.InquiryStore.MarkInquiryNotificationEnqueued(ctx, task.ID); err != nil && firstErr == nil {
+		if err := w.InquiryStore.MarkInquiryNotificationEnqueued(ctx, task.ID, task.Attempt); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}

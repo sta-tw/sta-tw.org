@@ -19,6 +19,7 @@ const (
 	opDispatch       = 0
 	opHeartbeat      = 1
 	opIdentify       = 2
+	opUpdatePresence = 3
 	opInvalidSession = 9
 	opHello          = 10
 	opHeartbeatACK   = 11
@@ -31,25 +32,9 @@ type gatewayPayload struct {
 	T  string          `json:"t,omitempty"`
 }
 
-// RunPresence keeps a Discord Gateway connection open purely so this bot
-// shows "online" in Discord's member list — every actual feature (creating
-// forum threads, posting messages, the /re command) is plain HTTPS and
-// doesn't need this connection at all. It exists only because Discord has
-// no other way to report a bot as online: showing status requires an
-// IDENTIFY'd Gateway session, full stop.
-//
-// Intents are 0 (no events requested) and every dispatch payload is
-// discarded unread — this never becomes a second, event-driven command
-// path; /re stays on the Interactions webhook in handler.go. Reconnects
-// forever on any error with exponential backoff (capped, with jitter); meant
-// to be run in its own goroutine for the lifetime of the process.
-//
-// The backoff is load-bearing, not cosmetic: a session that fails instantly
-// every time (bad token, Discord-side issue, anything that closes the
-// connection before it even reaches READY) previously retried on a flat 5s
-// timer with no cap, which is exactly the "IDENTIFY spam" pattern Discord's
-// abuse detection flags and resets bot tokens over — it doesn't take long to
-// hit four digits of connection attempts at a fixed 5s cadence.
+// RunPresence publishes host resource usage in the bot's Discord activity.
+// The Gateway connection is independent of the Discord interaction webhook.
+// Reconnection backs off to avoid repeatedly sending IDENTIFY on failures.
 func RunPresence(ctx context.Context, botToken string, logger *slog.Logger) {
 	if logger == nil {
 		logger = slog.Default()
@@ -62,13 +47,14 @@ func RunPresence(ctx context.Context, botToken string, logger *slog.Logger) {
 		// leave us stuck at the max delay for the rest of the process's life.
 		healthyConnectionDuration = 2 * time.Minute
 	)
+	metrics := hostMetrics{next: 1}
 	backoff := baseBackoff
 	for {
 		if ctx.Err() != nil {
 			return
 		}
 		connectedAt := time.Now()
-		if err := runPresenceOnce(ctx, botToken, logger); err != nil && ctx.Err() == nil {
+		if err := runPresenceOnce(ctx, botToken, logger, metrics.activity); err != nil && ctx.Err() == nil {
 			logger.Warn("discord presence gateway disconnected, reconnecting", "error", err, "backoff", backoff)
 		}
 		if time.Since(connectedAt) >= healthyConnectionDuration {
@@ -87,7 +73,7 @@ func RunPresence(ctx context.Context, botToken string, logger *slog.Logger) {
 	}
 }
 
-func runPresenceOnce(ctx context.Context, botToken string, logger *slog.Logger) error {
+func runPresenceOnce(ctx context.Context, botToken string, logger *slog.Logger, activity func() string) error {
 	conn, _, err := websocket.DefaultDialer.DialContext(ctx, gatewayURL, nil)
 	if err != nil {
 		return err
@@ -155,10 +141,33 @@ func runPresenceOnce(ctx context.Context, botToken string, logger *slog.Logger) 
 		}
 	}()
 
+	statusTicker := time.NewTicker(20 * time.Second)
+	defer statusTicker.Stop()
+	lastActivity := ""
+	updateActivity := func() error {
+		current := activity()
+		if current == lastActivity {
+			return nil
+		}
+		if err := conn.WriteJSON(activityPayload(current)); err != nil {
+			return err
+		}
+		lastActivity = current
+		logger.Info("discord host activity updated", "activity", current)
+		return nil
+	}
+	if err := updateActivity(); err != nil {
+		return err
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-statusTicker.C:
+			if err := updateActivity(); err != nil {
+				return err
+			}
 		case err := <-errCh:
 			return err
 		case <-ticker.C:
@@ -177,3 +186,13 @@ func runPresenceOnce(ctx context.Context, botToken string, logger *slog.Logger) 
 }
 
 var errInvalidSession = errors.New("gateway invalidated the session")
+
+func activityPayload(activity string) gatewayPayload {
+	body, _ := json.Marshal(map[string]any{
+		"since":      nil,
+		"activities": []map[string]any{{"name": activity, "type": 3}},
+		"status":     "online",
+		"afk":        false,
+	})
+	return gatewayPayload{Op: opUpdatePresence, D: body}
+}

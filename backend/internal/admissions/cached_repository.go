@@ -34,8 +34,7 @@ func NewCachedRepository(inner Repository, client *redis.Client, ttl time.Durati
 }
 
 func (c *CachedRepository) ListPrograms(ctx context.Context, query ProgramQuery) ([]Program, error) {
-	key := fmt.Sprintf("cache:admissions:programs:list:%d:%s:%s:%s:%d:%d",
-		query.AcademicYear, query.SchoolCode, query.ProgramCode, query.Search, query.Limit, query.Offset)
+	key := admissionProgramsCacheKey(query)
 	var programs []Program
 	if c.getCached(ctx, key, &programs) {
 		return programs, nil
@@ -46,6 +45,11 @@ func (c *CachedRepository) ListPrograms(ctx context.Context, query ProgramQuery)
 	}
 	c.setCached(ctx, key, programs)
 	return programs, nil
+}
+
+func admissionProgramsCacheKey(query ProgramQuery) string {
+	return fmt.Sprintf("cache:admissions:programs:list:%d:%s:%s:%s:%t:%d:%d",
+		query.AcademicYear, query.SchoolCode, query.ProgramCode, query.Search, query.AllYears, query.Limit, query.Offset)
 }
 
 // SearchBrochurePrograms forwards the compact, paged search to the database.
@@ -84,6 +88,15 @@ func (c *CachedRepository) ListSchools(ctx context.Context, academicYear int) ([
 	}
 	c.setCached(ctx, key, schools)
 	return schools, nil
+}
+
+// GetDisplayLatestAcademicYear forwards the uncached catalogue-year setting.
+func (c *CachedRepository) GetDisplayLatestAcademicYear(ctx context.Context) (int, bool, error) {
+	repository, ok := c.inner.(displayLatestAcademicYearReader)
+	if !ok {
+		return 0, false, fmt.Errorf("display latest academic year is not supported by the admissions repository")
+	}
+	return repository.GetDisplayLatestAcademicYear(ctx)
 }
 
 type Invalidator interface {
@@ -130,13 +143,4 @@ func (c *CachedRepository) setCached(ctx context.Context, key string, value any)
 		return
 	}
 	_ = c.client.Set(ctx, key, raw, c.ttl).Err()
-}
-
-// GetDisplayLatestAcademicYear forwards the uncached catalog-year setting.
-func (c *CachedRepository) GetDisplayLatestAcademicYear(ctx context.Context) (int, bool, error) {
-	repository, ok := c.inner.(displayLatestAcademicYearReader)
-	if !ok {
-		return 0, false, fmt.Errorf("display latest academic year is not supported by the admissions repository")
-	}
-	return repository.GetDisplayLatestAcademicYear(ctx)
 }
