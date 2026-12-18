@@ -4,7 +4,6 @@ import { useMemo, useState, type FormEvent } from "react";
 import Button from "../../components/button";
 import Field, { FieldGroup } from "../../components/field";
 import FileUpload from "../../components/file-upload";
-import { Input } from "../../components/input";
 import Select from "../../components/select";
 import { ErrorText } from "../../components/status";
 import { ToggleChipGroup } from "../../components/toggle-chip";
@@ -38,6 +37,11 @@ import {
 type FieldName = "identity" | "document" | "school" | "year" | "fields" | "file";
 
 const yearOptions = academicYearOptions();
+const STUDENT_GRADES = [
+    { label: "高三", offset: 0 },
+    { label: "高二", offset: 1 },
+    { label: "高一", offset: 2 }
+] as const;
 const fieldOptions = academicFields.map((field) => ({ value: field, label: field }));
 const ALLOWED_EXTENSIONS = VERIFICATION_DOCUMENT_ACCEPT.split(",");
 const loadSeniorHighSchools = (signal: AbortSignal) =>
@@ -97,11 +101,20 @@ export default function VerificationForm({
     const isCurrentStudent = identityType === "student";
     const { state: currentYearState } = useResource(loadCurrentYear);
     const currentYear = currentYearState.status === "ready" ? currentYearState.data : null;
-    // 應屆 requests are pinned to the site-wide current academic year.
+    // 應屆 requests target the current year (高三) up to two years ahead
+    // (高二 +1, 高一 +2); the backend enforces the same range.
+    const studentYearOptions = currentYear
+        ? STUDENT_GRADES.map((grade) => ({
+              value: String(currentYear + grade.offset),
+              label: `${grade.label}（${currentYear + grade.offset} 學年度特選）`
+          }))
+        : [];
     const effectiveYear = isCurrentStudent
-        ? currentYear
-            ? String(currentYear)
-            : ""
+        ? studentYearOptions.some((option) => option.value === academicYear)
+            ? academicYear
+            : currentYear
+              ? String(currentYear)
+              : ""
         : academicYear;
     const isStudentIdentity = identityType === "student" || identityType === "senior";
     const documentOptions = documentTypeOptionsFor(identityType);
@@ -260,20 +273,22 @@ export default function VerificationForm({
                 <Field
                     label={yearLabel}
                     required
-                    hint={isCurrentStudent ? "應屆特選生固定為目前學年度。" : undefined}
+                    hint={
+                        isCurrentStudent
+                            ? "依目前年級選擇：高三申請本學年度，高二、高一可提前申請之後的學年度。"
+                            : undefined
+                    }
                     error={errors.year}
                 >
                     {isCurrentStudent ? (
-                        <Input
-                            value={
-                                currentYear
-                                    ? `${currentYear} 學年度`
-                                    : currentYearState.status === "loading"
-                                      ? "載入中…"
-                                      : ""
+                        <Select
+                            options={studentYearOptions}
+                            placeholder={
+                                currentYearState.status === "loading" ? "載入中…" : "請選擇"
                             }
-                            readOnly
-                            disabled
+                            value={effectiveYear}
+                            onChange={(event) => setAcademicYear(event.target.value)}
+                            disabled={!currentYear}
                         />
                     ) : (
                         <Select

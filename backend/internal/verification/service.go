@@ -35,8 +35,12 @@ type Service struct {
 	now                func() time.Time
 }
 
-// ConfigureCurrentAcademicYear pins 應屆 (student) requests to the site-wide
-// current academic year instead of the year the client sends.
+// MaxStudentYearsAhead is how many years past the current one a 應屆 (student)
+// request may target: 高二 → +1, 高一 → +2.
+const MaxStudentYearsAhead = 2
+
+// ConfigureCurrentAcademicYear limits 應屆 (student) requests to the site-wide
+// current academic year up to MaxStudentYearsAhead years after it.
 func (s *Service) ConfigureCurrentAcademicYear(current func(context.Context) (int, error)) {
 	if s != nil {
 		s.currentYear = current
@@ -52,7 +56,12 @@ func (s *Service) pinStudentYear(ctx context.Context, input CreateRequestInput) 
 	if err != nil {
 		return CreateRequestInput{}, err
 	}
-	if year >= 100 && year <= 999 {
+	if year < 100 || year > 999 {
+		return input, nil
+	}
+	// 高三 applies for the current year, 高二 for the next and 高一 for the
+	// one after; anything else falls back to the current year.
+	if input.AcademicYear < year || input.AcademicYear > year+MaxStudentYearsAhead {
 		input.AcademicYear = year
 	}
 	return input, nil

@@ -718,6 +718,7 @@ func (h *Handler) review(w http.ResponseWriter, r *http.Request) {
 		writeRepositoryError(w, err)
 		return
 	}
+	h.notifyReview(r, portfolioID, input)
 	writeJSON(w, http.StatusOK, map[string]any{"data": portfolio})
 }
 

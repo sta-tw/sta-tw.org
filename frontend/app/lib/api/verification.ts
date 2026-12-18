@@ -1,4 +1,5 @@
-import { apiFetch, apiUpload } from "./client";
+import { API_BASE_URL, apiFetch, apiUpload } from "./client";
+import { ApiError } from "./types";
 
 export type VerificationStatus =
     | "pending"
@@ -153,6 +154,37 @@ export function getAdminVerificationDocumentPreview(
         `/api/v1/admin/verification/requests/${encodeURIComponent(requestId)}/documents/${encodeURIComponent(documentId)}/download`,
         { headers: adminVerificationHeaders(mfaCode) }
     );
+}
+
+/** GET .../documents/{id}/content — the document itself, streamed same-origin. */
+export async function getAdminVerificationDocumentContent(
+    requestId: string,
+    documentId: string,
+    mfaCode?: string
+): Promise<Blob> {
+    let response: Response;
+    try {
+        response = await fetch(
+            `${API_BASE_URL}/api/v1/admin/verification/requests/${encodeURIComponent(requestId)}/documents/${encodeURIComponent(documentId)}/content`,
+            { credentials: "include", headers: adminVerificationHeaders(mfaCode) }
+        );
+    } catch {
+        throw new ApiError(0, "network_error", "無法連線到後端服務，請確認服務是否啟動。");
+    }
+    if (!response.ok) {
+        let errorBody: { error?: { code?: string; message?: string } } | undefined;
+        try {
+            errorBody = (await response.json()) as typeof errorBody;
+        } catch {
+            // Keep a readable fallback if the backend did not return JSON.
+        }
+        throw new ApiError(
+            response.status,
+            errorBody?.error?.code ?? "document_download_failed",
+            errorBody?.error?.message ?? response.statusText
+        );
+    }
+    return response.blob();
 }
 
 /** POST /api/v1/admin/verification/requests/{id}/review. */
