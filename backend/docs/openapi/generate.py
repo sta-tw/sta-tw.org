@@ -251,6 +251,7 @@ SCHEMAS: dict[str, dict] = {
     "ForumThread": S(id=UUID, space_id=UUID, title=STR, created_at=DT, updated_at=DT),
     "ForumPost": S(id=UUID, thread_id=UUID, body=STR, quoted_experience_id=UUID, created_at=DT,
                    reactions=ARR(REF("ReactionTally"))),
+    "MentionSuggestion": S(username=STR, display_name=STR),
     "ExperienceThumbnail": {
         "type": "object", "required": ["source"],
         "description": "body = first image of the body; upload = url (relative API path); none = no picture",
@@ -359,6 +360,8 @@ QUERY: dict[tuple[str, str], list[dict]] = {
     ],
     ("get", "/api/v1/admissions/schools"): [_q("academic_year", "integer")],
     ("get", "/api/v1/events"): [_q("channel", description="comma list of chat channel keys (default lounge, max 10)")],
+    ("get", "/api/v1/forum/mention-suggestions"): [
+        _q("q", description="username prefix; empty returns the first eight eligible accounts")],
     ("get", "/api/v1/admin/users"): [_q("status", description="active|suspended|deleted"),
                                      _q("identity", description="temporary|student|senior"),
                                      _q("role", description="admin"), _q("q", description="username prefix")],
@@ -553,6 +556,9 @@ ROUTES: dict[tuple[str, str], dict] = {
                                                       "response": data(REF("ServiceTicket")), "status": "201"},
 
     # ---- experiences / forum -----------------------------
+    ("get", "/api/v1/forum/mention-suggestions"): {
+        "summary": "Suggest active, non-private forum accounts that can be mentioned",
+        "response": data(ARR(REF("MentionSuggestion")))},
     ("post", "/api/v1/experiences"): {"request": _EXPERIENCE_INPUT,
                                       "response": data(REF("Experience")), "status": "201"},
     ("post", "/api/v1/experiences/thumbnails"): {
