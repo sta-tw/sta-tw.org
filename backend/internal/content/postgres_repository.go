@@ -610,12 +610,12 @@ func (r *PostgresRepository) SubmitRevision(ctx context.Context, accountID, revi
 	}
 	defer tx.Rollback(ctx)
 	var experienceID uuid.UUID
-	var oldStatus string
+	var oldStatus, body string
 	err = tx.QueryRow(ctx, `
-		SELECT r.experience_id, r.review_status
+		SELECT r.experience_id, r.review_status, r.body
 		FROM experience_revisions r JOIN experiences e ON e.id = r.experience_id
 		WHERE r.id = $1 AND e.author_account_id = $2 FOR UPDATE
-	`, revisionID, accountID).Scan(&experienceID, &oldStatus)
+	`, revisionID, accountID).Scan(&experienceID, &oldStatus, &body)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Experience{}, ErrNotFound
 	}
@@ -624,6 +624,9 @@ func (r *PostgresRepository) SubmitRevision(ctx context.Context, accountID, revi
 	}
 	if oldStatus != "draft" && oldStatus != "rejected" {
 		return Experience{}, ErrInvalidStatus
+	}
+	if err := CheckLinkDensity(body); err != nil {
+		return Experience{}, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE experience_revisions SET review_status = 'pending_review', rejection_reason = NULL WHERE id = $1`, revisionID); err != nil {
 		return Experience{}, err
