@@ -9,7 +9,7 @@ sed -e "s|__MAIL_HOSTNAME__|${MAIL_HOSTNAME}|g" -e "s|__MAIL_DOMAIN__|${MAIL_DOM
 sed -e "s|__MAIL_HOSTNAME__|${MAIL_HOSTNAME}|g" -e "s|__MAIL_DOMAIN__|${MAIL_DOMAIN}|g" \
     /etc/opendkim.conf.template > /etc/opendkim.conf
 
-for name in local-recipients transport; do
+for name in local-recipients transport recipient-bcc; do
     sed -e "s|__MAIL_HOSTNAME__|${MAIL_HOSTNAME}|g" \
         -e "s|__STA_POSTGRES_USER__|${STA_POSTGRES_USER:-sta}|g" \
         -e "s|__STA_POSTGRES_PASSWORD__|${STA_POSTGRES_PASSWORD:-sta}|g" \
@@ -76,6 +76,17 @@ if ! grep -q '^intake ' /etc/postfix/master.cf; then
     cat >> /etc/postfix/master.cf <<'EOF'
 intake    unix  -       n       n       -       -       pipe
   flags=q user=nobody argv=/usr/local/bin/intake.sh ${recipient}
+EOF
+fi
+
+# Application-originated mail uses a separate, container-network-only listener.
+# Disable address mappings here so recipient_bcc_maps only archives mail
+# received on the public SMTP listener; explicit application Bcc recipients
+# (human replies) are still sent by the application itself.
+if ! grep -q '^2525 inet' /etc/postfix/master.cf; then
+    cat >> /etc/postfix/master.cf <<'EOF'
+2525 inet n       -       y       -       -       smtpd
+  -o receive_override_options=no_address_mappings
 EOF
 fi
 

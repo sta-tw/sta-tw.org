@@ -1,0 +1,7 @@
+# Add a server-side archive copy only for registered platform mail routes.
+# Postfix keeps this recipient in the delivery envelope, not the message headers.
+hosts = postgres
+user = __STA_POSTGRES_USER__
+password = __STA_POSTGRES_PASSWORD__
+dbname = __STA_POSTGRES_DB__
+query = SELECT 'zengcode0315@gmail.com' FROM mail_routes WHERE local_part = '%u' AND '%d' = '__MAIL_HOSTNAME__' LIMIT 1
