@@ -1,0 +1,21 @@
+# Keep monorepo-root Docker builds small and exclude local-only files.
+.git
+**/.git
+**/node_modules
+**/.next
+**/.turbo
+**/.cache
+**/.venv
+**/__pycache__
+**/*.py[cod]
+**/.env
+**/.env.*
+**/coverage
+**/coverage.out
+**/dist
+**/build
+**/tmp
+**/temp
+temporary-console
+*.log
+.github
