@@ -883,6 +883,8 @@ func (h *Handler) writeRepositoryError(w http.ResponseWriter, err error) {
 		writeContentError(w, http.StatusForbidden, "admin_required", "administrator permission is required")
 	case errors.Is(err, ErrInvalidThumbnail):
 		writeContentError(w, http.StatusBadRequest, "invalid_thumbnail", "thumbnail is invalid")
+	case errors.Is(err, ErrLinkHeavy):
+		writeContentError(w, http.StatusUnprocessableEntity, "link_heavy", "連結的字數多於正文，請補充內容或減少連結後再送出審核。")
 	default:
 		writeContentError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 	}
