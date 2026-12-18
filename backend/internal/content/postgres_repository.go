@@ -105,7 +105,7 @@ func (r *PostgresRepository) ListThreads(ctx context.Context, accountID *uuid.UU
 		afterTime, afterID = &t, &id
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT t.id::text, t.space_id, t.title, t.created_at, t.updated_at
+		SELECT t.id::text, t.space_id, t.title, t.created_at, t.updated_at, t.status = 'locked'
 		FROM forum_threads t
 		JOIN forum_spaces f ON f.id = t.space_id AND f.is_active = TRUE
 		WHERE t.space_id = $1 AND t.status IN ('published', 'locked')
@@ -133,7 +133,7 @@ func (r *PostgresRepository) ListThreads(ctx context.Context, accountID *uuid.UU
 	for rows.Next() {
 		var thread Thread
 		var idText string
-		if err := rows.Scan(&idText, &thread.SpaceID, &thread.Title, &thread.CreatedAt, &thread.UpdatedAt); err != nil {
+		if err := rows.Scan(&idText, &thread.SpaceID, &thread.Title, &thread.CreatedAt, &thread.UpdatedAt, &thread.Locked); err != nil {
 			return nil, "", err
 		}
 		thread.ID, err = uuid.Parse(idText)
@@ -163,10 +163,16 @@ func (r *PostgresRepository) ListPosts(ctx context.Context, accountID *uuid.UUID
 		afterTime, afterID = &t, &id
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT p.id::text, p.thread_id, p.body, p.quoted_experience_id, p.created_at
+		SELECT p.id::text, p.thread_id, p.body, p.quoted_experience_id, p.created_at,
+		       p.reply_to_post_id, left(parent.body, 120), COALESCE(p.account_id = $2, FALSE),
+		       p.updated_at > p.created_at,
+		       p.id = (SELECT opening.id FROM forum_posts opening WHERE opening.thread_id = t.id
+		               ORDER BY opening.created_at, opening.id LIMIT 1)
 		FROM forum_posts p
 		JOIN forum_threads t ON t.id = p.thread_id AND t.status IN ('published', 'locked')
 		JOIN forum_spaces f ON f.id = t.space_id AND f.is_active = TRUE
+		LEFT JOIN forum_posts parent ON parent.id = p.reply_to_post_id
+		    AND parent.thread_id = p.thread_id AND parent.status = 'published'
 		WHERE p.thread_id = $1 AND p.status = 'published'
 		  AND ($3::timestamptz IS NULL OR (p.created_at, p.id) > ($3::timestamptz, $4::uuid))
 		  AND (
@@ -192,7 +198,7 @@ func (r *PostgresRepository) ListPosts(ctx context.Context, accountID *uuid.UUID
 	for rows.Next() {
 		var post Post
 		var idText string
-		if err := rows.Scan(&idText, &post.ThreadID, &post.Body, &post.QuotedExperienceID, &post.CreatedAt); err != nil {
+		if err := rows.Scan(&idText, &post.ThreadID, &post.Body, &post.QuotedExperienceID, &post.CreatedAt, &post.ReplyToPostID, &post.ReplyExcerpt, &post.Mine, &post.Edited, &post.Opening); err != nil {
 			return nil, "", err
 		}
 		post.ID, err = uuid.Parse(idText)
@@ -283,12 +289,12 @@ func (r *PostgresRepository) CreateThread(ctx context.Context, accountID, spaceI
 	return thread, post, nil
 }
 
-func (r *PostgresRepository) CreatePost(ctx context.Context, accountID, threadID uuid.UUID, body string, quote *uuid.UUID) (Post, error) {
+func (r *PostgresRepository) CreatePost(ctx context.Context, accountID, threadID uuid.UUID, body string, quote, replyTo *uuid.UUID) (Post, error) {
 	var post Post
 	var idText string
 	err := r.pool.QueryRow(ctx, `
-		INSERT INTO forum_posts (thread_id, account_id, body, quoted_experience_id)
-		SELECT $1, $2, $3, $4
+		INSERT INTO forum_posts (thread_id, account_id, body, quoted_experience_id, reply_to_post_id)
+		SELECT $1, $2, $3, $4, $5
 		WHERE EXISTS (
 			SELECT 1 FROM forum_threads t
 			JOIN forum_spaces f ON f.id = t.space_id AND f.is_active = TRUE
@@ -316,9 +322,14 @@ func (r *PostgresRepository) CreatePost(ctx context.Context, accountID, threadID
 				))
 			  )
 			  AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM experiences e WHERE e.id = $4 AND e.visibility = 'published'))
+			  AND ($5::uuid IS NULL OR EXISTS (
+				SELECT 1 FROM forum_posts parent
+				WHERE parent.id = $5 AND parent.thread_id = $1 AND parent.status = 'published'
+			  ))
+			FOR SHARE OF t
 		)
 		RETURNING id::text, thread_id, body, quoted_experience_id, created_at
-	`, threadID, accountID, body, quote).Scan(&idText, &post.ThreadID, &post.Body, &post.QuotedExperienceID, &post.CreatedAt)
+	`, threadID, accountID, body, quote, replyTo).Scan(&idText, &post.ThreadID, &post.Body, &post.QuotedExperienceID, &post.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Post{}, ErrForbidden
 	}
@@ -326,7 +337,62 @@ func (r *PostgresRepository) CreatePost(ctx context.Context, accountID, threadID
 		return Post{}, mapContentError(err)
 	}
 	post.ID, err = uuid.Parse(idText)
+	post.ReplyToPostID = replyTo
+	post.Mine = true
 	return post, err
+}
+
+func (r *PostgresRepository) UpdateOwnPost(ctx context.Context, accountID, postID uuid.UUID, body string) error {
+	result, err := r.pool.Exec(ctx, `
+		UPDATE forum_posts p SET body = $3,
+			updated_at = CASE WHEN p.body = $3 THEN p.updated_at ELSE now() END
+		FROM forum_threads t
+		JOIN forum_spaces f ON f.id = t.space_id AND f.is_active
+		WHERE p.id = $2 AND p.account_id = $1 AND p.status = 'published'
+		  AND t.id = p.thread_id AND t.status = 'published'
+	`, accountID, postID, body)
+	if err != nil {
+		return mapContentError(err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *PostgresRepository) WithdrawOwnPost(ctx context.Context, accountID, postID uuid.UUID) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var threadID uuid.UUID
+	var opening bool
+	err = tx.QueryRow(ctx, `
+		SELECT t.id, p.id = (
+			SELECT first_post.id FROM forum_posts first_post WHERE first_post.thread_id = t.id
+			ORDER BY first_post.created_at, first_post.id LIMIT 1
+		)
+		FROM forum_posts p JOIN forum_threads t ON t.id = p.thread_id
+		WHERE p.id = $2 AND p.account_id = $1 AND p.status = 'published'
+		  AND t.status IN ('published', 'locked')
+		FOR UPDATE OF t, p
+	`, accountID, postID).Scan(&threadID, &opening)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE forum_posts SET status = 'removed', updated_at = now() WHERE id = $1`, postID); err != nil {
+		return mapContentError(err)
+	}
+	if opening {
+		if _, err := tx.Exec(ctx, `UPDATE forum_threads SET status = 'removed' WHERE id = $1`, threadID); err != nil {
+			return mapContentError(err)
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // AdminListThreads returns every thread across every space — including

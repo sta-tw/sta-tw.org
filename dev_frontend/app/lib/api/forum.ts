@@ -16,6 +16,7 @@ export interface ForumThread {
     title: string;
     created_at: string;
     updated_at: string;
+    locked?: boolean;
 }
 
 export interface ReactionTally {
@@ -31,6 +32,11 @@ export interface ForumPost {
     quoted_experience_id?: string;
     created_at: string;
     reactions?: ReactionTally[];
+    reply_to_post_id?: string;
+    reply_excerpt?: string;
+    mine?: boolean;
+    edited?: boolean;
+    opening?: boolean;
 }
 
 export interface Page<T> {
@@ -76,10 +82,23 @@ export function listPosts(threadId: string, cursor?: string) {
 }
 
 /** POST /api/v1/forum/threads/{id}/posts (auth) */
-export function createPost(threadId: string, body: string) {
+export function createPost(threadId: string, body: string, replyToPostID?: string) {
     return apiFetch<{ data: ForumPost }>(`/api/v1/forum/threads/${threadId}/posts`, {
         method: "POST",
+        body: { body, reply_to_post_id: replyToPostID }
+    });
+}
+
+export function updateOwnPost(postID: string, body: string) {
+    return apiFetch<void>(`/api/v1/forum/posts/${encodeURIComponent(postID)}`, {
+        method: "PATCH",
         body: { body }
+    });
+}
+
+export function withdrawOwnPost(postID: string) {
+    return apiFetch<void>(`/api/v1/forum/posts/${encodeURIComponent(postID)}`, {
+        method: "DELETE"
     });
 }
 
@@ -97,4 +116,17 @@ export function removePostReaction(postID: string, emoji: string) {
         `/api/v1/forum/posts/${encodeURIComponent(postID)}/reactions/${encodeURIComponent(emoji)}`,
         { method: "DELETE" }
     );
+}
+
+export interface MentionSuggestion {
+    username: string;
+    display_name: string;
+}
+
+/** GET /api/v1/forum/mention-suggestions?q= (auth) — up to 8 mentionable accounts. */
+export function listMentionSuggestions(q: string, signal?: AbortSignal) {
+    return apiFetch<{ data: MentionSuggestion[] }>("/api/v1/forum/mention-suggestions", {
+        query: { q },
+        signal
+    });
 }

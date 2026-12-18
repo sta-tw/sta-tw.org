@@ -1,7 +1,9 @@
 package admissions
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -211,6 +213,69 @@ func minimalProgramInput() ProgramInput {
 			Description:   MissingValue,
 			SourcePage:    MissingValue,
 		}},
+	}
+}
+
+func TestAdmissionQuotaDisplayRoundTripAndTrim(t *testing.T) {
+	input := minimalProgramInput()
+	input.AdmissionQuotaDisplay = "  依簡章公告  "
+
+	inputJSON, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("json.Marshal(ProgramInput) error = %v", err)
+	}
+	var decodedInput ProgramInput
+	if err := json.Unmarshal(inputJSON, &decodedInput); err != nil {
+		t.Fatalf("json.Unmarshal(ProgramInput) error = %v", err)
+	}
+
+	program, err := decodedInput.MaterializeWithSchoolName("測試大學")
+	if err != nil {
+		t.Fatalf("Materialize() error = %v", err)
+	}
+	if program.AdmissionQuotaDisplay != "依簡章公告" {
+		t.Fatalf("AdmissionQuotaDisplay = %q, want trimmed free text", program.AdmissionQuotaDisplay)
+	}
+
+	programJSON, err := json.Marshal(program)
+	if err != nil {
+		t.Fatalf("json.Marshal(Program) error = %v", err)
+	}
+	var decodedProgram Program
+	if err := json.Unmarshal(programJSON, &decodedProgram); err != nil {
+		t.Fatalf("json.Unmarshal(Program) error = %v", err)
+	}
+	if decodedProgram.AdmissionQuotaDisplay != "依簡章公告" {
+		t.Fatalf("round-tripped AdmissionQuotaDisplay = %q, want %q", decodedProgram.AdmissionQuotaDisplay, "依簡章公告")
+	}
+}
+
+func TestAdmissionQuotaDisplayLengthValidation(t *testing.T) {
+	const maxRunes = 10000
+	validDisplay := strings.Repeat("額", maxRunes)
+	tooLongDisplay := strings.Repeat("額", maxRunes+1)
+
+	input := minimalProgramInput()
+	input.AdmissionQuotaDisplay = validDisplay
+	if err := input.Validate(); err != nil {
+		t.Fatalf("ProgramInput.Validate() at %d runes error = %v, want nil", maxRunes, err)
+	}
+	input.AdmissionQuotaDisplay = tooLongDisplay
+	if err := input.Validate(); !errors.Is(err, ErrInvalidProgram) {
+		t.Fatalf("ProgramInput.Validate() at %d runes error = %v, want ErrInvalidProgram", maxRunes+1, err)
+	}
+
+	program, err := minimalProgramInput().Materialize()
+	if err != nil {
+		t.Fatalf("Materialize() for Program validation setup error = %v", err)
+	}
+	program.AdmissionQuotaDisplay = validDisplay
+	if err := program.Validate(); err != nil {
+		t.Fatalf("Program.Validate() at %d runes error = %v, want nil", maxRunes, err)
+	}
+	program.AdmissionQuotaDisplay = tooLongDisplay
+	if err := program.Validate(); !errors.Is(err, ErrInvalidProgram) {
+		t.Fatalf("Program.Validate() at %d runes error = %v, want ErrInvalidProgram", maxRunes+1, err)
 	}
 }
 

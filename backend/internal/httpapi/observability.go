@@ -64,6 +64,10 @@ type statusRecorder struct {
 	wrote  bool
 }
 
+func (s *statusRecorder) Unwrap() http.ResponseWriter {
+	return s.ResponseWriter
+}
+
 func (s *statusRecorder) WriteHeader(code int) {
 	if !s.wrote {
 		s.status = code

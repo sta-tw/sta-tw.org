@@ -76,11 +76,11 @@ func TestPortfoliosReviewLifecycle(t *testing.T) {
 	if err != nil || approved.ReviewStatus != StatusApproved {
 		t.Fatalf("Review approve = %+v, %v", approved, err)
 	}
-	if shared, err := repo.HasApprovedShare(ctx, owner); err != nil || !shared {
+	if shared, err := repo.HasApprovedShare(ctx, owner, 115); err != nil || shared {
 		t.Fatalf("HasApprovedShare = %v, %v", shared, err)
 	}
 
-	found, err := repo.Browse(ctx, viewer, VisibilityPublic, []string{"台大", "資訊"})
+	found, err := repo.Browse(ctx, viewer, VisibilityPublic, []string{"台大", "資訊"}, false)
 	if err != nil {
 		t.Fatalf("Browse: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestPortfoliosReviewLifecycle(t *testing.T) {
 		// "台大" is not a substring of "國立臺灣大學"; ensure normalization only.
 		t.Fatalf("unexpected match: %+v", found)
 	}
-	found, err = repo.Browse(ctx, viewer, VisibilityPublic, []string{"台灣", "資訊"})
+	found, err = repo.Browse(ctx, viewer, VisibilityPublic, []string{"台灣", "資訊"}, false)
 	if err != nil || len(found) != 1 {
 		t.Fatalf("Browse normalized = %d, %v", len(found), err)
 	}
@@ -99,7 +99,7 @@ func TestPortfoliosReviewLifecycle(t *testing.T) {
 	if err := repo.SetSaved(ctx, viewer, portfolioID, true); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := repo.ListSaved(ctx, viewer, false)
+	saved, err := repo.ListSaved(ctx, viewer, false, false)
 	if err != nil || len(saved) != 1 || !saved[0].Liked || !saved[0].Saved || saved[0].LikeCount != 1 {
 		t.Fatalf("ListSaved = %+v, %v", saved, err)
 	}
@@ -121,7 +121,7 @@ func TestPortfoliosReviewLifecycle(t *testing.T) {
 	if len(stale) != 1 || stale[0] != "portfolios/test/a" {
 		t.Fatalf("stale keys = %v", stale)
 	}
-	if saved, err := repo.ListSaved(ctx, viewer, false); err != nil || len(saved) != 0 {
+	if saved, err := repo.ListSaved(ctx, viewer, false, false); err != nil || len(saved) != 0 {
 		t.Fatalf("draft portfolio still listed as saved: %d, %v", len(saved), err)
 	}
 
@@ -131,5 +131,71 @@ func TestPortfoliosReviewLifecycle(t *testing.T) {
 	}
 	if _, err := repo.GetMine(ctx, owner, portfolioID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("GetMine after delete error = %v", err)
+	}
+}
+
+func TestExchangeBrowseUsesVerifiedCohort(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := context.Background()
+	repo, err := NewPostgresRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	school := dbtest.AnySchoolCode(t, ctx, pool)
+	insert := func(year int, visibility string) (uuid.UUID, uuid.UUID) {
+		t.Helper()
+		owner := dbtest.InsertStudent(t, ctx, pool)
+		if _, err := pool.Exec(ctx, `
+            INSERT INTO student_verifications (account_id, academic_year, school_code, method, expires_at)
+            VALUES ($1, $2, $3, 'admin', now() + interval '1 year')
+        `, owner, year, school); err != nil {
+			t.Fatal(err)
+		}
+		id := uuid.New()
+		if _, err := pool.Exec(ctx, `
+            INSERT INTO portfolios (id, account_id, academic_year, school_name, program_name, visibility, review_status)
+            VALUES ($1, $2, $3, '測試學校', '測試系所', $4, 'approved')
+        `, id, owner, year, visibility); err != nil {
+			t.Fatal(err)
+		}
+		return owner, id
+	}
+	viewer, own := insert(115, VisibilityExchange)
+	_, same := insert(115, VisibilityPublicExchange)
+	_, other := insert(116, VisibilityExchange)
+	_, public := insert(115, VisibilityPublic)
+	portfolios, err := repo.Browse(ctx, viewer, VisibilityExchange, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visible := map[uuid.UUID]bool{}
+	for _, item := range portfolios {
+		visible[item.ID] = true
+	}
+	if !visible[own] || !visible[same] || visible[other] || visible[public] {
+		t.Fatalf("exchange browse returned the wrong portfolios: %v", visible)
+	}
+	adminResults, err := repo.Browse(ctx, uuid.New(), VisibilityExchange, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(visible)
+	for _, item := range adminResults {
+		visible[item.ID] = true
+	}
+	if !visible[own] || !visible[same] || !visible[other] || visible[public] {
+		t.Fatalf("administrator exchange browse returned the wrong portfolios: %v", visible)
+	}
+
+	for _, year := range []int{0, 115, 116} {
+		if got, err := repo.HasApprovedShare(ctx, viewer, year); err != nil || got != (year != 116) {
+			t.Fatalf("eligible for year %d: %v, %v", year, got, err)
+		}
+	}
+	if err := repo.SetSaved(ctx, viewer, other, true); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := repo.ListSaved(ctx, viewer, true, false); err != nil || len(saved) != 0 {
+		t.Fatalf("cross-cohort bookmark was visible: %v, %v", saved, err)
 	}
 }

@@ -11,6 +11,7 @@ COPY intake.sh.template /etc/postfix/intake.sh.template
 COPY opendkim.conf.template /etc/opendkim.conf.template
 COPY pgsql-local-recipients.cf.template /etc/postfix/pgsql-local-recipients.cf.template
 COPY pgsql-transport.cf.template /etc/postfix/pgsql-transport.cf.template
+COPY pgsql-recipient-bcc.cf.template /etc/postfix/pgsql-recipient-bcc.cf.template
 COPY local-recipients-extra.template /etc/postfix/local-recipients-extra.template
 COPY transport-extra.template /etc/postfix/transport-extra.template
 COPY entrypoint.sh /entrypoint.sh

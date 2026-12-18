@@ -20,12 +20,12 @@ func (s *fakeEmailStore) ClaimEmailOutbox(context.Context, int) ([]EmailTask, er
 	return s.tasks, nil
 }
 
-func (s *fakeEmailStore) MarkEmailSent(context.Context, uuid.UUID) error {
+func (s *fakeEmailStore) MarkEmailSent(context.Context, uuid.UUID, int) error {
 	s.sent++
 	return nil
 }
 
-func (s *fakeEmailStore) MarkEmailFailed(context.Context, uuid.UUID, string) error {
+func (s *fakeEmailStore) MarkEmailFailed(context.Context, uuid.UUID, int, string) error {
 	s.failed++
 	return nil
 }

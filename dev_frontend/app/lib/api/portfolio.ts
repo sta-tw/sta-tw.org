@@ -1,8 +1,8 @@
-import { apiFetch, apiUpload } from "./client";
+import { API_BASE_URL, apiFetch, apiUpload } from "./client";
 
 /** Who can see a portfolio: only its author, verified 特選生 (交換備審 —
  * shared with those who share theirs), or everyone (公開備審). */
-export type PortfolioVisibility = "private" | "exchange" | "public";
+export type PortfolioVisibility = "private" | "exchange" | "public" | "public_exchange";
 
 /** Review state of the latest saved version. Private portfolios never go
  * through review and stay "draft". */
@@ -43,6 +43,7 @@ export interface Portfolio {
 export const portfolioVisibilityLabels: Record<PortfolioVisibility, string> = {
     private: "私人備審",
     exchange: "交換備審",
+    public_exchange: "公開並參與交換",
     public: "公開備審"
 };
 
@@ -191,4 +192,8 @@ export function getPortfolioItemDownload(itemID: string) {
     return apiFetch<{ url: string; expires_in: number }>(
         `/api/v1/portfolio-items/${encodeURIComponent(itemID)}/download`
     );
+}
+
+export function portfolioItemPreviewUrl(itemID: string) {
+    return `${API_BASE_URL}/api/v1/portfolio-items/${encodeURIComponent(itemID)}/preview`;
 }

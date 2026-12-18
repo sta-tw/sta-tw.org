@@ -14,9 +14,14 @@ export interface SchoolDirectory {
     error: string | null;
 }
 
-export interface SchoolOption {
+interface SearchOption {
     id: string;
     name: string;
+    category?: string;
+    code?: string;
+}
+
+export interface SchoolOption extends SearchOption {
     category: "大專院校" | "高中職" | "其他" | "特殊選項";
     /** Official school code, also searchable. */
     code?: string;
@@ -72,10 +77,10 @@ function isSubsequence(query: string, value: string) {
     return false;
 }
 
-function matchRank(option: SchoolOption, query: string) {
+function matchRank(option: SearchOption, query: string) {
     const name = normalizeSearchText(option.name);
     const code = normalizeSearchText(option.code ?? "");
-    const category = normalizeSearchText(option.category);
+    const category = normalizeSearchText(option.category ?? "");
     const candidates = [name, code, category].filter(Boolean);
     if (candidates.some((candidate) => candidate === query)) return 0;
     if (candidates.some((candidate) => candidate.startsWith(query))) return 1;
@@ -84,15 +89,15 @@ function matchRank(option: SchoolOption, query: string) {
     return null;
 }
 
-function searchSchools(options: SchoolOption[], value: string) {
+function searchOptions<T extends SearchOption>(options: T[], value: string, showInitialOptions: boolean) {
     const query = normalizeSearchText(value);
     const specialOptions = options.filter((option) => option.category === "特殊選項");
-    if (!query) return specialOptions;
+    if (!query) return showInitialOptions ? options.slice(0, 10) : specialOptions;
 
     const ranked = options
         .filter((option) => option.category !== "特殊選項")
         .map((option) => ({ option, rank: matchRank(option, query) }))
-        .filter((result): result is { option: SchoolOption; rank: number } => result.rank !== null)
+        .filter((result): result is { option: T; rank: number } => result.rank !== null)
         .sort(
             (a, b) =>
                 a.rank - b.rank ||
@@ -106,40 +111,67 @@ function searchSchools(options: SchoolOption[], value: string) {
 
 /** Searchable school combobox. A value becomes canonical only after the user
  * explicitly chooses one of the suggestions. Use inside a Field. */
-export default function SchoolPicker({
+type PickerProps<T extends SearchOption> = {
+    options: T[];
+    value: string;
+    selectedId: string | null;
+    onChange: (name: string) => void;
+    onSelect: (option: T) => void;
+    disabled?: boolean;
+    placeholder?: string;
+};
+
+export default function SchoolPicker(props: PickerProps<SchoolOption>) {
+    return (
+        <SearchPicker
+            {...props}
+            placeholder={props.placeholder ?? "輸入關鍵字搜尋學校"}
+            listLabel="學校推薦選項"
+            emptyPrompt="輸入至少一個字，顯示推薦學校。"
+            noMatches="沒有符合的學校，請調整關鍵字，或選「未收錄學校」並填寫校名。"
+        />
+    );
+}
+
+export function SearchPicker<T extends SearchOption>({
     options,
     value,
     selectedId,
     onChange,
     onSelect,
     disabled,
-    placeholder = "輸入關鍵字搜尋學校"
-}: {
-    options: SchoolOption[];
-    value: string;
-    selectedId: string | null;
-    onChange: (name: string) => void;
-    onSelect: (option: SchoolOption) => void;
-    disabled?: boolean;
-    placeholder?: string;
+    placeholder,
+    listLabel,
+    emptyPrompt,
+    noMatches,
+    showInitialOptions = false
+}: PickerProps<T> & {
+    listLabel: string;
+    emptyPrompt: string;
+    noMatches: string;
+    showInitialOptions?: boolean;
 }) {
     const listId = useId();
     const rootRef = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);
     const [activeIndex, setActiveIndex] = useState(-1);
-    const matches = useMemo(() => searchSchools(options, value), [options, value]);
+    const matches = useMemo(
+        () => searchOptions(options, value, showInitialOptions),
+        [options, value, showInitialOptions]
+    );
     const activeOptionId =
         open && activeIndex >= 0 && matches[activeIndex]
             ? `${listId}-option-${activeIndex}`
             : undefined;
 
-    function selectOption(option: SchoolOption) {
+    function selectOption(option: T) {
         onSelect(option);
         setOpen(false);
         setActiveIndex(-1);
     }
 
     function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+        if (event.nativeEvent.isComposing) return;
         if (event.key === "ArrowDown") {
             event.preventDefault();
             setOpen(true);
@@ -183,7 +215,7 @@ export default function SchoolPicker({
                 aria-autocomplete="list"
                 aria-haspopup="listbox"
                 aria-expanded={open}
-                aria-controls={open ? listId : undefined}
+                aria-controls={open && matches.length > 0 ? listId : undefined}
                 aria-activedescendant={activeOptionId}
                 value={value}
                 onFocus={() => setOpen(true)}
@@ -199,14 +231,13 @@ export default function SchoolPicker({
             />
             {open && (
                 <div
-                    id={listId}
                     className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-[var(--radius-control)] border border-ink/15 bg-surface shadow-lg"
                 >
                     {matches.length ? (
                         <ul
-                            id={`${listId}-listbox`}
+                            id={listId}
                             role="listbox"
-                            aria-label="學校推薦選項"
+                            aria-label={listLabel}
                             className="max-h-72 overflow-y-auto py-1"
                         >
                             {matches.map((option, index) => (
@@ -225,17 +256,17 @@ export default function SchoolPicker({
                                     onClick={() => selectOption(option)}
                                 >
                                     <span className="min-w-0 break-words">{option.name}</span>
-                                    <span className="shrink-0 text-xs text-copy-muted">
-                                        {option.category}
-                                    </span>
+                                    {option.category && (
+                                        <span className="shrink-0 text-xs text-copy-muted">
+                                            {option.category}
+                                        </span>
+                                    )}
                                 </li>
                             ))}
                         </ul>
                     ) : (
                         <p role="status" className="px-4 py-3 font-sans text-sm text-copy-muted">
-                            {normalizeSearchText(value)
-                                ? "沒有符合的學校，請調整關鍵字，或選「未收錄學校」並填寫校名。"
-                                : "輸入至少一個字，顯示推薦學校。"}
+                            {normalizeSearchText(value) ? noMatches : emptyPrompt}
                         </p>
                     )}
                 </div>

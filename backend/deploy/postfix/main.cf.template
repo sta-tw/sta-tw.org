@@ -31,6 +31,11 @@ mydestination = $myhostname, localhost
 # turning it into a full mail_routes category.
 local_recipient_maps = pgsql:/etc/postfix/pgsql-local-recipients.cf, hash:/etc/postfix/local-recipients-extra
 transport_maps = pgsql:/etc/postfix/pgsql-transport.cf, hash:/etc/postfix/transport-extra
+# BCC only inbound mail to registered platform routes. The application SMTP
+# listener on port 2525 disables address mappings in master.cf, so automated
+# system mail does not match this map. Postfix adds the recipient to the
+# delivery envelope, not the message headers or mailto draft.
+recipient_bcc_maps = pgsql:/etc/postfix/pgsql-recipient-bcc.cf
 
 # Port 25 is published to the host (see docker-compose.yml) — real senders
 # on the internet connect here, not just the compose network. mynetworks

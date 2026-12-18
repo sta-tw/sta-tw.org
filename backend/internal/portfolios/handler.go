@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +23,8 @@ const (
 	// Ten 20 MiB files plus room for the JSON payload and multipart framing.
 	maxSaveRequestBytes   = MaxItems*MaxFileBytes + 1<<20
 	multipartMemoryBytes  = 1 << 20
+	uploadReadTimeout     = 2 * time.Minute
+	uploadResponseTimeout = 30 * time.Second
 	uploadRequestsPerMin  = 10
 	downloadURLLifetime   = 5 * time.Minute
 	blobCleanupTimeout    = 30 * time.Second
@@ -75,6 +78,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/saved-portfolios/{portfolioID}", h.save)
 	mux.HandleFunc("DELETE /api/v1/saved-portfolios/{portfolioID}", h.unsave)
 	mux.HandleFunc("GET /api/v1/portfolio-items/{itemID}/download", h.download)
+	mux.HandleFunc("GET /api/v1/portfolio-items/{itemID}/preview", h.preview)
 	mux.HandleFunc("GET /api/v1/admin/portfolios", h.listAdmin)
 	mux.HandleFunc("POST /api/v1/admin/portfolios/{portfolioID}/review", h.review)
 }
@@ -144,8 +148,24 @@ func (h *Handler) savePortfolio(w http.ResponseWriter, r *http.Request, existing
 		writeError(w, http.StatusBadRequest, "invalid_multipart", "multipart request is invalid")
 		return
 	}
+	// The server's default deadlines are too short for larger PDFs on
+	// slow connections. Extend them only after authentication and rate limiting.
+	controller := http.NewResponseController(w)
+	uploadDeadline := time.Now().Add(uploadReadTimeout)
+	if err := controller.SetWriteDeadline(uploadDeadline.Add(uploadResponseTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not configure upload timeout")
+		return
+	}
+	if err := controller.SetReadDeadline(uploadDeadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not configure upload timeout")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxSaveRequestBytes)
 	if err := r.ParseMultipartForm(multipartMemoryBytes); err != nil {
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			writeError(w, http.StatusRequestTimeout, "upload_timeout", "the upload took too long")
+			return
+		}
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeError(w, http.StatusRequestEntityTooLarge, "file_too_large", "uploaded files are too large")
@@ -171,7 +191,7 @@ func (h *Handler) savePortfolio(w http.ResponseWriter, r *http.Request, existing
 		writeError(w, http.StatusUnprocessableEntity, "validation_failed", "portfolio data is invalid")
 		return
 	}
-	if input.Visibility == VisibilityExchange && !isVerifiedIdentity(account.IdentityStatus) {
+	if (input.Visibility == VisibilityExchange || input.Visibility == VisibilityPublicExchange) && !isVerifiedIdentity(account.IdentityStatus) {
 		writeError(w, http.StatusForbidden, "verification_required", "verified identity is required")
 		return
 	}
@@ -411,30 +431,39 @@ func (h *Handler) browse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var viewerID uuid.UUID
+	var admin bool
 	if visibility == VisibilityExchange {
+		w.Header().Set("Cache-Control", "no-store")
 		session, ok := h.requireSession(w, r)
 		if !ok {
 			return
 		}
 		account := session.Session.Account
-		if !isVerifiedIdentity(account.IdentityStatus) {
-			writeError(w, http.StatusForbidden, "verification_required", "verified identity is required")
-			return
-		}
-		shared, err := h.repository.HasApprovedShare(r.Context(), account.ID)
+		admin, err = h.adminRead(r, account)
 		if err != nil {
-			writeRepositoryError(w, err)
+			writeReadAuthorizationError(w, err)
 			return
 		}
-		if !shared {
-			writeError(w, http.StatusForbidden, "exchange_share_required", "an approved exchange or public portfolio is required")
-			return
+		if !admin {
+			if !isVerifiedIdentity(account.IdentityStatus) {
+				writeError(w, http.StatusForbidden, "verification_required", "verified identity is required")
+				return
+			}
+			shared, err := h.repository.HasApprovedShare(r.Context(), account.ID, 0)
+			if err != nil {
+				writeRepositoryError(w, err)
+				return
+			}
+			if !shared {
+				writeError(w, http.StatusForbidden, "exchange_share_required", "an approved portfolio participating in exchange for a verified cohort is required")
+				return
+			}
 		}
 		viewerID = account.ID
 	} else {
 		viewerID = h.optionalViewer(r).ID
 	}
-	portfolios, err := h.repository.Browse(r.Context(), viewerID, visibility, terms)
+	portfolios, err := h.repository.Browse(r.Context(), viewerID, visibility, terms, admin)
 	if err != nil {
 		writeRepositoryError(w, err)
 		return
@@ -559,12 +588,20 @@ func (h *Handler) listSaved(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	account := session.Session.Account
-	eligible, err := h.exchangeEligible(r.Context(), account)
+	admin, err := h.adminRead(r, account)
 	if err != nil {
-		writeRepositoryError(w, err)
+		writeReadAuthorizationError(w, err)
 		return
 	}
-	portfolios, err := h.repository.ListSaved(r.Context(), account.ID, eligible)
+	var eligible bool
+	if !admin {
+		eligible, err = h.exchangeEligible(r.Context(), account, 0)
+		if err != nil {
+			writeRepositoryError(w, err)
+			return
+		}
+	}
+	portfolios, err := h.repository.ListSaved(r.Context(), account.ID, eligible, admin)
 	if err != nil {
 		writeRepositoryError(w, err)
 		return
@@ -573,6 +610,14 @@ func (h *Handler) listSaved(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
+	h.serveItem(w, r, false)
+}
+
+func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
+	h.serveItem(w, r, true)
+}
+
+func (h *Handler) serveItem(w http.ResponseWriter, r *http.Request, preview bool) {
 	itemID, err := uuid.Parse(r.PathValue("itemID"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_item_id", "item id is invalid")
@@ -584,23 +629,39 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viewer := h.optionalViewer(r)
-	allowed := CanView(file.Access, viewer.ID, false)
-	if !allowed && viewer.ID != uuid.Nil {
-		if file.Access.Visibility == VisibilityExchange {
-			eligible, err := h.exchangeEligible(r.Context(), viewer)
-			if err != nil {
-				writeRepositoryError(w, err)
-				return
-			}
-			allowed = CanView(file.Access, viewer.ID, eligible)
-		}
-		if !allowed {
-			isAdmin, err := h.repository.IsAdmin(r.Context(), viewer.ID)
-			allowed = err == nil && isAdmin
-		}
+	allowed, err := h.canRead(r, viewer, file.Access)
+	if err != nil {
+		writeReadAuthorizationError(w, err)
+		return
 	}
 	if !allowed {
 		writeError(w, http.StatusNotFound, "not_found", "portfolio not found")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if preview {
+		reader, ok := h.blobStore.(storage.BlobReader)
+		if !ok {
+			writeError(w, http.StatusServiceUnavailable, "storage_unavailable", "file storage is unavailable")
+			return
+		}
+		object, err := reader.Get(r.Context(), file.StorageKey)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "storage_unavailable", "file storage is unavailable")
+			return
+		}
+		defer object.Close()
+		if object.Size < 1 || object.Size > MaxFileBytes {
+			writeError(w, http.StatusBadGateway, "storage_unavailable", "file size is invalid")
+			return
+		}
+		w.Header().Set("Content-Type", PDFContentType)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Length", strconv.FormatInt(object.Size, 10))
+		w.Header().Set("Content-Disposition", `inline; filename="portfolio.pdf"`)
+		if r.Method != http.MethodHead {
+			_, _ = io.CopyN(w, object, object.Size)
+		}
 		return
 	}
 	url, err := h.blobStore.PresignGet(r.Context(), file.StorageKey, downloadURLLifetime)
@@ -668,26 +729,64 @@ func (h *Handler) requireVisible(w http.ResponseWriter, r *http.Request, account
 		writeRepositoryError(w, err)
 		return Access{}, false
 	}
-	eligible := false
-	if access.Visibility == VisibilityExchange && access.OwnerAccountID != account.ID {
-		eligible, err = h.exchangeEligible(r.Context(), account)
-		if err != nil {
-			writeRepositoryError(w, err)
-			return Access{}, false
-		}
+	allowed, err := h.canRead(r, account, access)
+	if err != nil {
+		writeReadAuthorizationError(w, err)
+		return Access{}, false
 	}
-	if !CanView(access, account.ID, eligible) {
+	if !allowed {
 		writeError(w, http.StatusNotFound, "not_found", "portfolio not found")
 		return Access{}, false
 	}
 	return access, true
 }
 
-func (h *Handler) exchangeEligible(ctx context.Context, account auth.Account) (bool, error) {
+// adminRead grants staff access to portfolio reads across member visibility rules.
+func (h *Handler) adminRead(r *http.Request, account auth.Account) (bool, error) {
+	if account.ID == uuid.Nil {
+		return false, nil
+	}
+	admin, err := h.repository.IsAdmin(r.Context(), account.ID)
+	if err != nil || !admin {
+		return false, err
+	}
+	if err := h.authService.RequireAdminMFA(r.Context(), account.ID, r.Header.Get("X-MFA-Code")); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (h *Handler) canRead(r *http.Request, account auth.Account, access Access) (bool, error) {
+	if CanView(access, account.ID, false) {
+		return true, nil
+	}
+	if account.ID == uuid.Nil {
+		return false, nil
+	}
+	admin, err := h.adminRead(r, account)
+	if err != nil || admin {
+		return admin, err
+	}
+	if access.Visibility != VisibilityExchange {
+		return false, nil
+	}
+	eligible, err := h.exchangeEligible(r.Context(), account, access.AcademicYear)
+	return CanView(access, account.ID, eligible), err
+}
+
+func writeReadAuthorizationError(w http.ResponseWriter, err error) {
+	if errors.Is(err, auth.ErrAdminMFARequired) || errors.Is(err, auth.ErrAdminMFAInvalid) {
+		writeError(w, http.StatusPreconditionRequired, "admin_mfa_required", "administrator MFA verification is required")
+		return
+	}
+	writeRepositoryError(w, err)
+}
+
+func (h *Handler) exchangeEligible(ctx context.Context, account auth.Account, year int) (bool, error) {
 	if account.ID == uuid.Nil || !isVerifiedIdentity(account.IdentityStatus) {
 		return false, nil
 	}
-	return h.repository.HasApprovedShare(ctx, account.ID)
+	return h.repository.HasApprovedShare(ctx, account.ID, year)
 }
 
 // optionalViewer returns the signed-in account, or a zero account when the

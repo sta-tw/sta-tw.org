@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	VisibilityPrivate  = "private"
-	VisibilityExchange = "exchange"
-	VisibilityPublic   = "public"
+	VisibilityPrivate        = "private"
+	VisibilityExchange       = "exchange"
+	VisibilityPublic         = "public"
+	VisibilityPublicExchange = "public_exchange"
 
 	StatusDraft         = "draft"
 	StatusPendingReview = "pending_review"
@@ -83,6 +84,7 @@ type Portfolio struct {
 type Access struct {
 	PortfolioID    uuid.UUID
 	OwnerAccountID uuid.UUID
+	AcademicYear   int
 	Visibility     string
 	ReviewStatus   string
 	AuthorActive   bool
@@ -168,7 +170,7 @@ func NormalizeSaveInput(input SaveInput) (SaveInput, error) {
 		return SaveInput{}, ErrValidation
 	}
 	switch input.Visibility {
-	case VisibilityPrivate, VisibilityExchange, VisibilityPublic:
+	case VisibilityPrivate, VisibilityExchange, VisibilityPublic, VisibilityPublicExchange:
 	default:
 		return SaveInput{}, ErrValidation
 	}
@@ -280,7 +282,7 @@ func CanView(access Access, viewerID uuid.UUID, exchangeEligible bool) bool {
 		return false
 	}
 	switch access.Visibility {
-	case VisibilityPublic:
+	case VisibilityPublic, VisibilityPublicExchange:
 		return true
 	case VisibilityExchange:
 		return exchangeEligible

@@ -114,7 +114,7 @@ func (h *Handler) recordView(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if access.ReviewStatus != StatusApproved || (access.Visibility != VisibilityPublic && access.Visibility != VisibilityExchange) {
+	if access.ReviewStatus != StatusApproved || (access.Visibility != VisibilityPublic && access.Visibility != VisibilityPublicExchange && access.Visibility != VisibilityExchange) {
 		writeError(w, http.StatusNotFound, "not_found", "portfolio not found")
 		return
 	}
