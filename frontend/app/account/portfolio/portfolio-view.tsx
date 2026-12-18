@@ -35,9 +35,14 @@ const sections: { visibility: PortfolioVisibility; title: string; empty: string 
     {
         visibility: "exchange",
         title: "交換備審",
-        empty: "與已驗證的特選生互相交換，分享後也能看到別人的交換備審。"
+        empty: "和同屆已驗證的特選生互相交換備審。"
     },
-    { visibility: "public", title: "公開備審", empty: "審核通過後，所有人都能瀏覽與下載。" }
+    { visibility: "public", title: "公開備審", empty: "審核通過後，所有人都能預覽與下載。" },
+    {
+        visibility: "public_exchange",
+        title: "公開並參與交換",
+        empty: "上傳一次，審核通過後即可公開並參與同屆交換。"
+    }
 ];
 
 const reviewBadge: Record<PortfolioReviewStatus, { label: string; tone: BadgeTone }> = {

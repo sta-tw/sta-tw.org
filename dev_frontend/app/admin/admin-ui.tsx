@@ -188,12 +188,12 @@ export function AdminDialog({
                 <Dialog.Overlay className="fixed inset-0 z-[80] bg-ink/40" />
                 <Dialog.Content
                     className={twMerge(
-                        "fixed top-1/2 left-1/2 z-[90] w-[calc(100vw-2.5rem)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-panel)] bg-surface p-6 shadow-[var(--shadow-card)]",
+                        "fixed top-1/2 left-1/2 z-[90] flex max-h-[calc(100dvh-2.5rem)] w-[calc(100vw-2.5rem)] flex-col -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-panel)] bg-surface p-6 shadow-[var(--shadow-card)]",
                         maxWidth
                     )}
                 >
-                    <div className="flex items-start justify-between gap-4">
-                        <div>
+                    <div className="flex shrink-0 items-start justify-between gap-4">
+                        <div className="min-w-0 [overflow-wrap:anywhere]">
                             <Dialog.Title className="font-sans text-xl font-medium text-ink">
                                 {title}
                             </Dialog.Title>
@@ -213,7 +213,9 @@ export function AdminDialog({
                             </button>
                         </Dialog.Close>
                     </div>
-                    <div className="mt-5 flex flex-col gap-3">{children}</div>
+                    <div className="mt-5 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:none]">
+                        <div className="flex min-w-0 flex-col gap-3">{children}</div>
+                    </div>
                 </Dialog.Content>
             </Dialog.Portal>
         </Dialog.Root>
