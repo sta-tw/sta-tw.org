@@ -172,9 +172,15 @@ type DiscordOutboxTask struct {
 	ExternalMessageID string
 }
 
+type TicketFilter struct {
+	Status     string
+	Category   string
+	AssignedTo *uuid.UUID
+}
+
 type Repository interface {
 	CreateTicket(context.Context, uuid.UUID, CreateTicketInput) (TicketDetail, error)
-	ListTickets(context.Context, *uuid.UUID, string, int, int) ([]Ticket, error)
+	ListTickets(context.Context, *uuid.UUID, TicketFilter, int, int) ([]Ticket, error)
 	GetTicket(context.Context, *uuid.UUID, uuid.UUID) (TicketDetail, error)
 	AddUserMessage(context.Context, uuid.UUID, uuid.UUID, string) (Message, error)
 	AddAdminMessage(context.Context, uuid.UUID, uuid.UUID, string) (Message, error)

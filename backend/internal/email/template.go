@@ -25,69 +25,100 @@ type securityEmailData struct {
 	FooterNote   string
 }
 
+// Palette and metrics mirror the website (frontend/app/globals.css): ink
+// #363535, pale green #d9edbf / #badaaf, warm yellow #ffe184. Corner radii stay
+// at or below 15% of each element's shorter side.
+const (
+	emailInk        = "#363535"
+	emailMuted      = "#6f6e6e"
+	emailLine       = "#e3e3e3"
+	emailGreen      = "#d9edbf"
+	emailGreenTint  = "#f3f9eb"
+	emailSerifStack = "'Noto Serif TC','Noto Serif CJK TC','Source Han Serif TC',Georgia,serif"
+)
+
+// emailOrnamentURL derives the divider ornament's address from the logo URL
+// (both live in the frontend's public folder). Empty when there is no logo URL,
+// in which case the footer divider is a plain line.
+func emailOrnamentURL(logoURL string) string {
+	const logoFile = "/logo.svg"
+	logoURL = strings.TrimSpace(logoURL)
+	if !strings.HasSuffix(logoURL, logoFile) {
+		return ""
+	}
+	return strings.TrimSuffix(logoURL, logoFile) + "/email-ornament.png"
+}
+
 func renderSecurityEmail(data securityEmailData) string {
-	logo := `<span style="display:inline-block;font-family:Arial,sans-serif;font-size:19px;line-height:1;font-weight:800;letter-spacing:0.08em;color:#363535;">S.T.A</span>`
+	logoCell := ""
 	if logoURL := strings.TrimSpace(data.LogoURL); logoURL != "" {
-		logo = `<img src="` + html.EscapeString(logoURL) + `" width="32" height="32" alt="S.T.A" style="display:block;width:32px;height:32px;object-fit:contain;border:0;">`
+		logoCell = `<td valign="middle" style="width:32px;padding-right:12px;"><img src="` + html.EscapeString(logoURL) + `" width="32" height="32" alt="S.T.A" style="display:block;width:32px;height:32px;border:0;"></td>`
+	}
+
+	var eyebrow string
+	headingMargin := "margin:0;"
+	if label := strings.TrimSpace(data.Eyebrow); label != "" {
+		headingMargin = "margin:20px 0 0;"
+		eyebrow = `
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="background-color:` + emailGreen + `;border-radius:3px;padding:5px 14px;font-size:13px;line-height:1.4;font-weight:500;color:` + emailInk + `;">` + html.EscapeString(label) + `</td>
+                </tr>
+              </table>`
 	}
 
 	var paragraphs strings.Builder
 	for i, p := range data.Paragraphs {
-		color := "#363535"
+		color, margin := emailInk, "margin:20px 0 0;"
 		if i > 0 {
-			color = "#5f615c"
+			color, margin = emailMuted, "margin:6px 0 0;"
 		}
-		margin := "margin:0 0 14px;"
-		if i == 0 {
-			margin = "margin:24px 0 14px;"
-		}
-		if i == len(data.Paragraphs)-1 {
-			margin = "margin:0;"
-			if i == 0 {
-				margin = "margin:24px 0 0;"
-			}
-		}
-		paragraphs.WriteString(`<p style="` + margin + `font-size:` + fontSize(i) + `;line-height:1.8;color:` + color + `;">` + html.EscapeString(p) + `</p>`)
+		paragraphs.WriteString(`<p style="` + margin + `font-size:16px;line-height:1.75;color:` + color + `;">` + html.EscapeString(p) + `</p>`)
 	}
 
 	// The button, its validity note and the copy-the-URL fallback only appear
-	// when there is a link; the green info box only when it has content.
+	// when there is a link; the info box only when it has content.
 	buttonURL := html.EscapeString(strings.TrimSpace(data.ButtonURL))
 	var buttonBlock, infoBlock, fallbackBlock string
 	if buttonURL != "" {
 		buttonBlock = `
-              <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:32px auto 0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:32px 0 0;">
                 <tr>
-                  <td align="center" style="background-color:#363535;">
-                    <a href="` + buttonURL + `" target="_blank" style="display:inline-block;padding:15px 28px;border:1px solid #363535;font-size:15px;line-height:1.2;font-weight:700;color:#ffffff;text-decoration:none;">` + html.EscapeString(data.ButtonLabel) + `&nbsp;&nbsp;→</a>
+                  <td align="center" style="background-color:` + emailInk + `;border-radius:6px;">
+                    <a href="` + buttonURL + `" target="_blank" style="display:block;padding:14px 24px;font-family:` + emailSerifStack + `;font-size:20px;line-height:1.4;font-weight:700;color:#ffffff;text-decoration:none;border-radius:6px;">` + html.EscapeString(data.ButtonLabel) + `</a>
                   </td>
                 </tr>
               </table>`
 		if note := strings.TrimSpace(data.ValidityNote); note != "" {
 			buttonBlock += `
-              <p style="margin:12px 0 0;text-align:center;font-size:12px;line-height:1.5;color:#8b8d87;">` + html.EscapeString(note) + `</p>`
+              <p style="margin:12px 0 0;text-align:center;font-size:13px;line-height:1.5;color:` + emailMuted + `;">` + html.EscapeString(note) + `</p>`
 		}
 		fallbackBlock = `
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:30px 0 0;border-top:1px solid #e3e6df;">
-                <tr>
-                  <td align="center" style="padding:17px 0 0;">
-                    <p style="margin:0 0 7px;text-align:center;font-size:12px;line-height:1.5;color:#8b8d87;">按鈕無法使用？請複製以下網址到瀏覽器：</p>
-                    <p style="margin:0;text-align:center;font-size:12px;line-height:1.8;word-break:break-all;overflow-wrap:anywhere;"><a href="` + buttonURL + `" target="_blank" style="color:#557b3e;text-decoration:underline;">` + buttonURL + `</a></p>
-                  </td>
-                </tr>
-              </table>`
+              <p style="margin:24px 0 0;text-align:center;font-size:13px;line-height:1.5;color:` + emailMuted + `;">按鈕無法使用時，請複製以下網址到瀏覽器：</p>
+              <p style="margin:4px 0 0;text-align:center;font-size:13px;line-height:1.75;word-break:break-all;overflow-wrap:anywhere;"><a href="` + buttonURL + `" target="_blank" style="color:` + emailInk + `;text-decoration:underline;">` + buttonURL + `</a></p>`
 	}
 	if strings.TrimSpace(data.InfoTitle) != "" || strings.TrimSpace(data.InfoBody) != "" {
 		infoBlock = `
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:40px 0 0;background-color:#f3f8ec;border-top:1px solid #d9edbf;border-bottom:1px solid #d9edbf;border-left:4px solid #badaaf;border-radius:3px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:32px 0 0;background-color:` + emailGreenTint + `;border:1px solid ` + emailGreen + `;border-radius:6px;">
                 <tr>
-                  <td align="center" style="padding:17px 18px;">
-                    <p style="margin:0 0 6px;text-align:center;font-size:13px;line-height:1.5;font-weight:700;color:#363535;">` + html.EscapeString(data.InfoTitle) + `</p>
-                    <p style="margin:0;text-align:center;font-size:13px;line-height:1.8;color:#777a73;">` + html.EscapeString(data.InfoBody) + `</p>
+                  <td align="left" style="padding:18px 22px;">
+                    <p style="margin:0;font-size:14px;line-height:1.5;font-weight:700;color:` + emailInk + `;">` + html.EscapeString(data.InfoTitle) + `</p>
+                    <p style="margin:6px 0 0;font-size:14px;line-height:1.75;color:#5c5b5b;">` + html.EscapeString(data.InfoBody) + `</p>
                   </td>
                 </tr>
               </table>`
 	}
+
+	line := `<div style="border-top:1px solid ` + emailLine + `;height:0;font-size:0;line-height:0;">&nbsp;</div>`
+	divider := `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="font-size:0;line-height:0;">` + line + `</td></tr></table>`
+	if ornament := emailOrnamentURL(data.LogoURL); ornament != "" {
+		divider = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
+			`<td valign="middle" width="50%" style="width:50%;font-size:0;line-height:0;">` + line + `</td>` +
+			`<td valign="middle" align="center" style="padding:0 12px;font-size:0;line-height:0;"><img src="` + html.EscapeString(ornament) + `" width="26" height="13" alt="" style="display:block;border:0;width:26px;height:13px;"></td>` +
+			`<td valign="middle" width="50%" style="width:50%;font-size:0;line-height:0;">` + line + `</td>` +
+			`</tr></table>`
+	}
+
 	return `<!doctype html>
 <html lang="zh-Hant">
 <head>
@@ -96,46 +127,41 @@ func renderSecurityEmail(data securityEmailData) string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>` + html.EscapeString(data.Title) + `</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f5f6f1;color:#363535;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans TC',Arial,sans-serif;">
+<body style="margin:0;padding:0;background-color:` + emailGreenTint + `;color:` + emailInk + `;font-family:'Noto Sans TC','Noto Sans CJK TC',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
     ` + html.EscapeString(data.Preheader) + `
   </div>
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background-color:#f5f6f1;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background-color:` + emailGreenTint + `;">
     <tr>
-      <td align="center" style="padding:36px 16px 48px;">
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:#ffffff;border:1px solid #dce1d7;">
+      <td align="center" style="padding:32px 16px 48px;">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:#ffffff;border:1px solid ` + emailLine + `;border-radius:8px;overflow:hidden;">
           <tr>
-            <td style="height:6px;background-color:#ffe184;font-size:0;line-height:0;">&nbsp;</td>
+            <td style="height:8px;background-color:#ffe184;font-size:0;line-height:8px;">&nbsp;</td>
           </tr>
           <tr>
-            <td style="padding:28px 36px 24px;border-bottom:1px solid #e3e6df;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <td style="padding:24px 40px;border-bottom:1px solid #ececec;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <td valign="middle" style="width:32px;">
-                    ` + logo + `
-                  </td>
-                  <td valign="middle" style="padding-left:10px;">
-                    <span style="font-family:Georgia,'Noto Serif TC',serif;font-size:17px;line-height:1.3;color:#363535;">S.T.A</span>
-                    <span style="padding:0 7px;font-size:14px;color:#9a9c96;">|</span>
-                    <span style="font-family:Georgia,'Noto Serif TC',serif;font-size:16px;line-height:1.3;color:#363535;">特殊選才資源網</span>
-                  </td>
+                  ` + logoCell + `
+                  <td valign="middle" style="white-space:nowrap;font-family:` + emailSerifStack + `;font-size:22px;line-height:1.3;font-weight:400;letter-spacing:-0.02em;color:` + emailInk + `;">S.T.A<span style="padding:0 8px;">|</span>特殊選才資源網</td>
                 </tr>
               </table>
             </td>
           </tr>
           <tr>
-            <td style="padding:40px 36px 42px;">
-              <p style="margin:0;font-size:12px;line-height:1.4;font-weight:700;letter-spacing:0.08em;color:#557b3e;">` + html.EscapeString(data.Eyebrow) + `</p>
-              <h1 style="margin:12px 0 0;font-size:32px;line-height:1.25;font-weight:800;letter-spacing:-0.04em;color:#363535;">` + html.EscapeString(data.Heading) + `</h1>
+            <td align="center" style="padding:48px 40px 0;">` + eyebrow + `
+              <h1 style="` + headingMargin + `font-size:36px;line-height:1.25;font-weight:500;letter-spacing:-0.01em;color:` + emailInk + `;">` + html.EscapeString(data.Heading) + `</h1>
               ` + paragraphs.String() + `
-
 ` + buttonBlock + infoBlock + fallbackBlock + `
             </td>
           </tr>
           <tr>
-            <td align="center" style="padding:22px 36px 26px;border-top:1px solid #e3e6df;">
-              <p style="margin:0 0 5px;text-align:center;font-size:12px;line-height:1.5;font-weight:700;color:#363535;">S.T.A 特殊選才資源網</p>
-              <p style="margin:0;text-align:center;font-size:11px;line-height:1.7;color:#8b8d87;">` + html.EscapeString(data.FooterNote) + `</p>
+            <td style="padding:36px 40px 0;">` + divider + `</td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:20px 40px 32px;">
+              <p style="margin:0;font-size:13px;line-height:1.5;font-weight:700;color:` + emailInk + `;">S.T.A 特殊選才資源網</p>
+              <p style="margin:4px 0 0;font-size:12px;line-height:1.6;color:` + emailMuted + `;">` + html.EscapeString(data.FooterNote) + `</p>
             </td>
           </tr>
         </table>
@@ -144,13 +170,6 @@ func renderSecurityEmail(data securityEmailData) string {
   </table>
 </body>
 </html>`
-}
-
-func fontSize(paragraphIndex int) string {
-	if paragraphIndex == 0 {
-		return "16px"
-	}
-	return "15px"
 }
 
 // PasswordResetEmailData contains the URLs needed by the account security

@@ -242,6 +242,9 @@ func (r *PostgresRepository) ListPrograms(ctx context.Context, query ProgramQuer
 			conditions = append(conditions, "("+strings.Join(orParts, " OR ")+")")
 		}
 	}
+	if query.AllYears {
+		conditions = append(conditions, "p.academic_year >= 104")
+	}
 	// The configured display year is an upper bound. Catalog reads select
 	// the newest published row at or below it; a history lookup returns only
 	// earlier rows so the configured year itself never appears in 歷年資料.
@@ -255,7 +258,7 @@ func (r *PostgresRepository) ListPrograms(ctx context.Context, query ProgramQuer
 	// Catalog-wide reads collapse every school+program pair down to its
 	// newest published year within the configured ceiling. A per-program
 	// history lookup is handled above and returns only years before the ceiling.
-	dedupeToLatestYear := query.AcademicYear <= 0 && query.ProgramCode == ""
+	dedupeToLatestYear := !query.AllYears && query.AcademicYear <= 0 && query.ProgramCode == ""
 	args = append(args, dedupeToLatestYear, query.Limit, query.Offset)
 	dedupePosition, limitPosition, offsetPosition := len(args)-2, len(args)-1, len(args)
 	statement := fmt.Sprintf(`
