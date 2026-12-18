@@ -365,7 +365,7 @@ func (r *PostgresRepository) WithdrawOwnPost(ctx context.Context, accountID, pos
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var threadID uuid.UUID
 	var opening bool
 	err = tx.QueryRow(ctx, `

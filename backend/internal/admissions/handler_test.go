@@ -18,8 +18,8 @@ type fakeRepository struct {
 
 type recordingProgramRepository struct {
 	fakeRepository
-	query  ProgramQuery
-	calls  int
+	query ProgramQuery
+	calls int
 }
 
 func (f *recordingProgramRepository) ListPrograms(_ context.Context, query ProgramQuery) ([]Program, error) {
