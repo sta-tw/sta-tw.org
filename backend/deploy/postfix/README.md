@@ -1,10 +1,11 @@
 # Self-hosted outbound mail (Postfix + OpenDKIM)
 
 Direct-delivery Postfix (no smarthost — it resolves MX records and delivers
-straight to the recipient's mail server) with OpenDKIM signing. It is not
-exposed outside the docker compose network; `notification-worker` is the only
-client, connecting to `mail.sta-tw.org:25` (a compose network alias for this
-service — matches the cert's hostname) with STARTTLS.
+straight to the recipient's mail server) with OpenDKIM signing. Port 25 is
+published to the host for inbound platform mail. The API, `chat-worker`, and
+`notification-worker` send outbound mail to `mail.sta-tw.org:2525`, a
+container-network-only listener with STARTTLS (the hostname is a Compose alias
+that matches the certificate).
 
 The container reuses Caddy's Let's Encrypt cert for `STA_MAIL_HOSTNAME`
 (mounted read-only from the shared `caddy-data` volume) instead of a
@@ -62,3 +63,11 @@ message is piped to the API (`POST /api/v1/internal/mail-intake`), which
 creates or continues a threaded conversation posted as a Discord forum
 thread in that category's channel — see `internal/mailroutes`,
 `internal/emailinquiries`, `internal/discordmail`.
+
+Port 25 adds a server-side BCC copy of mail addressed to a registered
+`mail_routes` address to `zengcode0315@gmail.com`. Postfix adds it as an
+envelope recipient after the sender submits the message; it is not exposed in
+the sender's `mailto:` draft or added to message headers. The application uses
+the separate port 2525 listener, which disables automatic address mappings, so
+system notifications are not copied by this map. Human staff replies retain
+their explicit SMTP BCC behavior in the application.
