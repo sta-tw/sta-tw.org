@@ -189,8 +189,6 @@ function PortfolioResults({ type, q }: { type: Tab; q: string }) {
     );
 }
 
-/** 403 exchange_share_required: exchange portfolios open up once the viewer
- * has an approved exchange or public portfolio of their own. */
 function ExchangeShareRequired() {
     return (
         <Card className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
@@ -198,7 +196,7 @@ function ExchangeShareRequired() {
             <div className="min-w-0 flex-1">
                 <h2 className="font-sans text-xl font-medium text-ink">先分享你的備審</h2>
                 <p className="mt-1 font-sans text-base text-copy-muted">
-                    需先有一份通過審核的交換或公開備審，才能瀏覽交換備審。
+                    同屆交換需先完成該學年度的身分驗證，並有一份通過審核的「交換備審」或「公開並參與交換」。
                 </p>
             </div>
             <Button asChild size="base" className="w-full sm:w-auto">

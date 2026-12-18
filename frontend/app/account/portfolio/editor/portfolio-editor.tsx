@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FileText, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Button from "../../../components/button";
 import Field, { FieldGroup } from "../../../components/field";
 import FileUpload from "../../../components/file-upload";
@@ -12,6 +12,7 @@ import { Input } from "../../../components/input";
 import RadioGroup from "../../../components/radio-group";
 import SchoolPicker, {
     findSchoolByName,
+    SearchPicker,
     useSchoolDirectory,
     type SchoolOption
 } from "../../../components/school-picker";
@@ -32,6 +33,7 @@ import {
 } from "../../../lib/api/portfolio";
 import { useCurrentAccount } from "../../../lib/current-account";
 import { currentRocYear, formatBytes, formatDateTime, rocYearOptions } from "../../../lib/format";
+import { compressPortfolioPDF } from "../../../lib/portfolio-pdf";
 import { useAction, useResource } from "../../../lib/use-resource";
 import AccountPage from "../../account-page";
 import SubmitReviewDialog from "../submit-review-dialog";
@@ -99,9 +101,14 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
     const { pending, error, setError, run } = useAction();
     const saving = pending !== null;
 
-    const verified = me ? me.account.identity_status !== "temporary" : false;
+    const verified =
+        me?.account.identity_status === "student" || me?.account.identity_status === "senior";
     const selectedSchool = findSchoolByName(directory.schools, school);
     const programs = usePrograms(selectedSchool?.school_code);
+    const programOptions = useMemo(
+        () => programs.map((name) => ({ id: name, name })),
+        [programs]
+    );
     const schoolOptions = useMemo<SchoolOption[]>(
         () =>
             (directory.schools ?? []).map((item) => ({
@@ -129,22 +136,39 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
         errors.items.every((item) => !item.name && !item.file);
     const shown = (message: string | null) => (showErrors ? message : null);
 
+    const activeCompression = useRef<string | null>(null);
+    const [compressing, setCompressing] = useState<string | null>(null);
+
     const updateItem = (key: string, update: Partial<DraftItem>) =>
         setItems((current) =>
             current.map((item) => (item.key === key ? { ...item, ...update } : item))
         );
 
-    function pickFile(key: string, file: File) {
+    async function pickFile(key: string, file: File) {
+        if (activeCompression.current || saving) return;
         const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
         if (!isPdf) return setError("只能上傳 PDF 檔案。");
-        if (file.size > PORTFOLIO_FILE_MAX_BYTES) {
-            return setError(`檔案超過 ${maxSizeLabel} 上限。`);
-        }
         setError(null);
-        updateItem(key, { file });
+        if (file.size <= PORTFOLIO_FILE_MAX_BYTES) {
+            updateItem(key, { file });
+            return;
+        }
+        activeCompression.current = key;
+        setCompressing(key);
+        try {
+            const compressed = await compressPortfolioPDF(file, PORTFOLIO_FILE_MAX_BYTES);
+            if (compressed) updateItem(key, { file: compressed });
+            else setError(`PDF 自動壓縮後仍超過 ${maxSizeLabel} 上限。`);
+        } catch {
+            setError("這份 PDF 無法自動壓縮，請確認檔案可開啟且沒有密碼保護。");
+        } finally {
+            activeCompression.current = null;
+            setCompressing(null);
+        }
     }
 
     function save(submit: boolean) {
+        if (activeCompression.current || saving) return;
         setShowErrors(true);
         if (!valid) return;
         void run(async () => {
@@ -213,7 +237,18 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
                     hint={programs.length > 0 ? "可從建議中選擇，或直接輸入。" : undefined}
                     error={shown(errors.program)}
                 >
-                    <ProgramInput value={program} onChange={setProgram} suggestions={programs} />
+                    <SearchPicker
+                        value={program}
+                        options={programOptions}
+                        selectedId={program}
+                        onChange={setProgram}
+                        onSelect={(option) => setProgram(option.name)}
+                        placeholder="例如「資訊工程學系」"
+                        listLabel="系所推薦選項"
+                        emptyPrompt="可直接輸入系所名稱。"
+                        noMatches="沒有符合的系所，可直接使用輸入的名稱。"
+                        showInitialOptions
+                    />
                 </Field>
             </section>
 
@@ -234,7 +269,7 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
                                 label: "交換備審",
                                 disabled: !verified,
                                 description: verified ? (
-                                    "僅限已驗證的特選生瀏覽，需經審核。"
+                                    "同一屆且已通過身分驗證的交換參與者可以瀏覽，需經審核。"
                                 ) : (
                                     <>
                                         需先
@@ -251,7 +286,13 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
                             {
                                 value: "public",
                                 label: "公開備審",
-                                description: "所有人都能瀏覽與下載，需經審核。"
+                                description: "所有人都能預覽與下載，需經審核。"
+                            },
+                            {
+                                value: "public_exchange",
+                                label: "公開並參與交換",
+                                disabled: !verified,
+                                description: "上傳一次即可公開，審核通過後也可參與同屆交換。"
                             }
                         ]}
                     />
@@ -269,9 +310,11 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
                         檔案
                     </h2>
                     <p className="font-sans text-sm text-copy-muted">
-                        每個項目上傳一個 PDF，單檔上限 {maxSizeLabel}。
+                        每個項目上傳一個 PDF，單檔上限 {maxSizeLabel}
+                        。超過時會自動將頁面轉成影像壓縮。
                     </p>
                 </div>
+                {compressing && <p role="status">正在壓縮 PDF…</p>}
                 <ol className="flex flex-col gap-4">
                     {items.map((item, index) => (
                         <ItemFields
@@ -279,7 +322,8 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
                             index={index}
                             item={item}
                             errors={showErrors ? errors.items[index] : undefined}
-                            removable={items.length > 1}
+                            disabled={saving || compressing !== null}
+                            removable={items.length > 1 && !compressing}
                             onRename={(name) => updateItem(item.key, { name })}
                             onPickFile={(file) => pickFile(item.key, file)}
                             onRemove={() =>
@@ -313,7 +357,12 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
                     </Button>
                     {shared ? (
                         <>
-                            <Button type="submit" variant="secondary" size="base" disabled={saving}>
+                            <Button
+                                type="submit"
+                                variant="secondary"
+                                size="base"
+                                disabled={saving || compressing !== null}
+                            >
                                 儲存草稿
                             </Button>
                             <SubmitReviewDialog
@@ -321,7 +370,7 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
                                     <Button
                                         type="button"
                                         size="base"
-                                        disabled={saving}
+                                        disabled={saving || compressing !== null}
                                         onClick={(event) => {
                                             // Point out missing fields instead of
                                             // opening the checklist.
@@ -338,7 +387,7 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
                             />
                         </>
                     ) : (
-                        <Button type="submit" size="base" disabled={saving}>
+                        <Button type="submit" size="base" disabled={saving || compressing !== null}>
                             {saving ? "儲存中…" : "儲存"}
                         </Button>
                     )}
@@ -353,6 +402,7 @@ function ItemFields({
     item,
     errors,
     removable,
+    disabled,
     onRename,
     onPickFile,
     onRemove
@@ -361,6 +411,7 @@ function ItemFields({
     item: DraftItem;
     errors?: { name: string | null; file: string | null };
     removable: boolean;
+    disabled: boolean;
     onRename: (name: string) => void;
     onPickFile: (file: File) => void;
     onRemove: () => void;
@@ -409,41 +460,13 @@ function ItemFields({
                     )}
                     <FileUpload
                         accept={PORTFOLIO_FILE_ACCEPT}
+                        disabled={disabled}
                         label={current ? "更換檔案" : "上傳 PDF"}
                         onFileSelected={onPickFile}
                     />
                 </div>
             </Field>
         </li>
-    );
-}
-
-/** Text input with the school's program names as datalist suggestions. */
-function ProgramInput({
-    value,
-    onChange,
-    suggestions
-}: {
-    value: string;
-    onChange: (value: string) => void;
-    suggestions: string[];
-}) {
-    const listId = useId();
-    return (
-        <>
-            <Input
-                list={listId}
-                value={value}
-                autoComplete="off"
-                placeholder="例如「資訊工程學系」"
-                onChange={(event) => onChange(event.target.value)}
-            />
-            <datalist id={listId}>
-                {suggestions.map((name) => (
-                    <option key={name} value={name} />
-                ))}
-            </datalist>
-        </>
     );
 }
 

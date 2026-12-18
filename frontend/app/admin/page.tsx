@@ -24,7 +24,8 @@ import {
     setPreviewMaintenance,
     setRequireAdminMfa,
     type AdminStats,
-    type OutboxHealth
+    type OutboxHealth,
+    type PreviewFrontendPromotion
 } from "../lib/api/admin";
 import { ApiError } from "../lib/api/types";
 import { useAdmin } from "./admin-context";
@@ -162,6 +163,7 @@ export default function AdminDashboardPage() {
     const [mfaToggleBusy, setMfaToggleBusy] = useState(false);
     const [mfaToggleError, setMfaToggleError] = useState<string | null>(null);
     const [previewMaintenance, setPreviewMaintenanceState] = useState<boolean | null>(null);
+    const [previewPromotion, setPreviewPromotion] = useState<PreviewFrontendPromotion | null>(null);
     const [previewBusy, setPreviewBusy] = useState(false);
     const [previewError, setPreviewError] = useState<string | null>(null);
 
@@ -174,7 +176,12 @@ export default function AdminDashboardPage() {
                     !ignore && setError(cause instanceof ApiError ? cause.message : "載入失敗")
             );
         getPreviewMaintenance(mfaCode || undefined)
-            .then((data) => !ignore && setPreviewMaintenanceState(data.value))
+            .then((data) => {
+                if (ignore) return;
+                setPreviewMaintenanceState(data.value);
+                setPreviewPromotion(data.promotion ?? null);
+                setPreviewError(null);
+            })
             .catch(() => !ignore && setPreviewError("無法載入預覽入口狀態。"));
         getRequireAdminMfa(mfaCode || undefined)
             .then((data) => !ignore && setRequireMfaState(data.value))
@@ -187,14 +194,57 @@ export default function AdminDashboardPage() {
         };
     }, [mfaCode]);
 
+    const previewPromotionActive =
+        previewPromotion?.status === "queued" || previewPromotion?.status === "running";
+
+    useEffect(() => {
+        if (!previewPromotionActive) return;
+        let ignore = false;
+        let timeout: number | undefined;
+        const refresh = async () => {
+            try {
+                const data = await getPreviewMaintenance(mfaCode || undefined);
+                if (ignore) return;
+                setPreviewMaintenanceState(data.value);
+                setPreviewPromotion(data.promotion ?? null);
+                setPreviewError(null);
+            } catch {
+                if (!ignore) setPreviewError("無法取得開發版發布狀態，請稍後重試。");
+            } finally {
+                if (!ignore) timeout = window.setTimeout(refresh, 5000);
+            }
+        };
+        void refresh();
+        return () => {
+            ignore = true;
+            if (timeout !== undefined) window.clearTimeout(timeout);
+        };
+    }, [mfaCode, previewPromotionActive]);
+
     async function handleTogglePreviewMaintenance() {
         if (previewMaintenance === null || previewBusy) return;
         setPreviewBusy(true);
         setPreviewError(null);
         try {
-            const result = await setPreviewMaintenance(!previewMaintenance, mfaCode || undefined);
+            const cancelQueuedPromotion = previewPromotion?.status === "queued";
+            const result = await setPreviewMaintenance(
+                cancelQueuedPromotion || !previewMaintenance,
+                mfaCode || undefined
+            );
             setPreviewMaintenanceState(result.value);
+            setPreviewPromotion(result.promotion ?? null);
         } catch (cause) {
+            if (cause instanceof ApiError && cause.code === "preview_promotion_running") {
+                try {
+                    const latest = await getPreviewMaintenance(mfaCode || undefined);
+                    setPreviewMaintenanceState(latest.value);
+                    setPreviewPromotion(latest.promotion ?? null);
+                    setPreviewError("開發版發布已開始，完成後會自動切換正式版。");
+                    return;
+                } catch {
+                    // Keep the original conflict message if the refresh also fails.
+                }
+            }
             setPreviewError(cause instanceof ApiError ? cause.message : "更新失敗，請稍後再試。");
         } finally {
             setPreviewBusy(false);
@@ -303,23 +353,31 @@ export default function AdminDashboardPage() {
 
             <Card
                 title="預覽入口（特.tw）"
-                description="開發版：管理員登入後看到 dev_frontend，其他人看到維護頁。一般版：所有人看到與 sta-tw.org 相同的畫面。主站不受此開關影響。"
+                description="啟動維護後，管理員在特.tw 可預覽 dev_frontend，其他訪客會看到維護頁。發布開發版並結束維護時，系統會先建置及檢查開發版，再更新正式 frontend；成功後 sta-tw.org 與特.tw 一般版都會使用新版本。"
                 actions={
                     <Button
                         type="button"
                         variant={previewMaintenance ? "primary" : "secondary"}
                         size="sm"
                         onClick={() => void handleTogglePreviewMaintenance()}
-                        disabled={previewMaintenance === null || previewBusy}
+                        disabled={
+                            previewMaintenance === null ||
+                            previewBusy ||
+                            previewPromotion?.status === "running"
+                        }
                         className="whitespace-nowrap"
                     >
                         {previewMaintenance === null
                             ? "載入中…"
                             : previewBusy
-                              ? "更新中…"
-                              : previewMaintenance
-                                ? "切換到一般版"
-                                : "切換到開發版"}
+                              ? "處理中…"
+                              : previewPromotion?.status === "running"
+                                ? "正在發布…"
+                                : previewPromotion?.status === "queued"
+                                  ? "取消發布並維持維護"
+                                  : previewMaintenance
+                                    ? "發布開發版並結束維護"
+                                    : "啟動維護模式"}
                     </Button>
                 }
             >
@@ -331,11 +389,27 @@ export default function AdminDashboardPage() {
                                 tone={previewMaintenance ? "pending" : "success"}
                                 size="sm"
                             >
-                                {previewMaintenance
-                                    ? "開發版（僅管理員，其他人看到維護頁）"
-                                    : "一般版（與 sta-tw.org 相同）"}
+                                {previewPromotion?.status === "queued"
+                                    ? "等待發布；特.tw 維持維護畫面"
+                                    : previewPromotion?.status === "running"
+                                      ? "正在建置並檢查開發版；完成後才會切換正式版"
+                                      : previewMaintenance
+                                        ? previewPromotion?.status === "failed"
+                                            ? "發布失敗；維護模式仍開啟，可重試"
+                                            : "維護中（管理員可預覽開發版）"
+                                        : previewPromotion?.status === "succeeded"
+                                          ? "正式版已更新；特.tw 已導回 frontend"
+                                          : "正式版（特.tw 與 sta-tw.org 共用）"}
                             </StatusBadge>
                         </p>
+                    )}
+                    {previewPromotion?.source_sha256 && (
+                        <p className="font-sans text-xs text-copy-muted">
+                            已發布開發版來源：{previewPromotion.source_sha256.slice(0, 12)}
+                        </p>
+                    )}
+                    {previewPromotion?.status === "failed" && previewPromotion.error && (
+                        <ErrorText>{previewPromotion.error}</ErrorText>
                     )}
                     <ErrorText>{previewError}</ErrorText>
                 </div>
