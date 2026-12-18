@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -57,10 +57,35 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     const pathname = usePathname();
     const router = useRouter();
     const [status, setStatus] = useState<Status>({ name: "checking" });
+    const moreMenuRef = useRef<HTMLDetailsElement>(null);
     const [mfaCode, setMfaCode] = useState("");
     const [mfaInput, setMfaInput] = useState("");
     const [mfaSubmitting, setMfaSubmitting] = useState(false);
     const [mfaError, setMfaError] = useState<string | null>(null);
+
+    // The 更多 menu is a native <details>; close it on any interaction outside
+    // it, on Escape, and whenever the route changes.
+    useEffect(() => {
+        const closeMenu = () => moreMenuRef.current?.removeAttribute("open");
+        const onPointerDown = (event: PointerEvent) => {
+            if (!moreMenuRef.current?.contains(event.target as Node)) closeMenu();
+        };
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape" && moreMenuRef.current?.open) {
+                closeMenu();
+                moreMenuRef.current?.querySelector("summary")?.focus();
+            }
+        };
+        document.addEventListener("pointerdown", onPointerDown);
+        document.addEventListener("keydown", onKeyDown);
+        return () => {
+            document.removeEventListener("pointerdown", onPointerDown);
+            document.removeEventListener("keydown", onKeyDown);
+        };
+    }, []);
+    useEffect(() => {
+        moreMenuRef.current?.removeAttribute("open");
+    }, [pathname]);
 
     async function probe() {
         setStatus({ name: "checking" });
@@ -283,7 +308,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                             </Link>
                         ))}
                         {status.scope === "full" ? (
-                            <details className="group relative shrink-0">
+                            <details ref={moreMenuRef} className="group relative shrink-0">
                                 <summary
                                     className={twMerge(
                                         "flex cursor-pointer list-none items-center gap-1 border-b-2 border-transparent pb-1 font-sans text-sm transition-colors marker:hidden sm:text-base [&::-webkit-details-marker]:hidden",
@@ -303,6 +328,9 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                                         <Link
                                             key={item.href}
                                             href={item.href}
+                                            onClick={() =>
+                                                moreMenuRef.current?.removeAttribute("open")
+                                            }
                                             aria-current={
                                                 isNavItemActive(pathname, item.href)
                                                     ? "page"
