@@ -78,7 +78,7 @@ func TestForumReplyAndMentionNotifications(t *testing.T) {
 	handler.notifyForumPost(request, auth.Account{ID: threadAuthor, Username: "thread_author"}, thread.ID, first.ID, thread.Title+"\n"+first.Body, first.Body, false)
 
 	body := "@thread_author @mentioned.one @private_user @replier @nobody_here thanks"
-	post, err := repo.CreatePost(ctx, replier, thread.ID, body, nil)
+	post, err := repo.CreatePost(ctx, replier, thread.ID, body, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestForumReplyAndMentionNotifications(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO notification_preferences (account_id, kinds) VALUES ($1, '{"forum_replies":false}')`, threadAuthor); err != nil {
 		t.Fatal(err)
 	}
-	post2, err := repo.CreatePost(ctx, replier, thread.ID, "again @thread_author", nil)
+	post2, err := repo.CreatePost(ctx, replier, thread.ID, "again @thread_author", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

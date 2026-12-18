@@ -37,6 +37,7 @@ type Thread struct {
 	Title     string    `json:"title"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	Locked    bool      `json:"locked,omitempty"`
 }
 
 // AdminThread is a moderation-only view of a thread: every public Thread
@@ -93,6 +94,18 @@ type Post struct {
 	QuotedExperienceID *uuid.UUID      `json:"quoted_experience_id,omitempty"`
 	CreatedAt          time.Time       `json:"created_at"`
 	Reactions          []ReactionTally `json:"reactions,omitempty"`
+	ReplyToPostID      *uuid.UUID      `json:"reply_to_post_id,omitempty"`
+	ReplyExcerpt       *string         `json:"reply_excerpt,omitempty"`
+	Mine               bool            `json:"mine,omitempty"`
+	Edited             bool            `json:"edited,omitempty"`
+	Opening            bool            `json:"opening,omitempty"`
+}
+
+// MentionSuggestion is a safe-to-mention account shown in the forum composer.
+// Private profiles and the requesting account are excluded by the repository.
+type MentionSuggestion struct {
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
 }
 
 // ReactionTally is one emoji's count on a post or experience, with whether the
@@ -339,7 +352,9 @@ type Repository interface {
 	ListThreads(context.Context, *uuid.UUID, uuid.UUID, int, pagination.Cursor) ([]Thread, string, error)
 	ListPosts(context.Context, *uuid.UUID, uuid.UUID, int, pagination.Cursor) ([]Post, string, error)
 	CreateThread(context.Context, uuid.UUID, uuid.UUID, string, string) (Thread, Post, error)
-	CreatePost(context.Context, uuid.UUID, uuid.UUID, string, *uuid.UUID) (Post, error)
+	CreatePost(context.Context, uuid.UUID, uuid.UUID, string, *uuid.UUID, *uuid.UUID) (Post, error)
+	UpdateOwnPost(context.Context, uuid.UUID, uuid.UUID, string) error
+	WithdrawOwnPost(context.Context, uuid.UUID, uuid.UUID) error
 	CreateExperience(context.Context, uuid.UUID, CreateExperienceInput) (Experience, error)
 	CreateRevision(context.Context, uuid.UUID, uuid.UUID, CreateRevisionInput) (Experience, error)
 	SubmitRevision(context.Context, uuid.UUID, uuid.UUID) (Experience, error)

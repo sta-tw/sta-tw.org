@@ -25,12 +25,14 @@ type Notification struct {
 }
 
 type EmailTask struct {
+	Attempt             int
 	ID                  uuid.UUID
 	RecipientCiphertext []byte
 	PayloadCiphertext   []byte
 }
 
 type InquiryNotificationTask struct {
+	Attempt          int
 	ID               uuid.UUID
 	AccountID        uuid.UUID
 	ApplicationID    uuid.UUID
@@ -50,14 +52,14 @@ type Repository interface {
 
 type EmailOutboxStore interface {
 	ClaimEmailOutbox(context.Context, int) ([]EmailTask, error)
-	MarkEmailSent(context.Context, uuid.UUID) error
-	MarkEmailFailed(context.Context, uuid.UUID, string) error
+	MarkEmailSent(context.Context, uuid.UUID, int) error
+	MarkEmailFailed(context.Context, uuid.UUID, int, string) error
 }
 
 type InquiryStore interface {
 	ClaimInquiryNotifications(context.Context, int) ([]InquiryNotificationTask, error)
-	MarkInquiryNotificationEnqueued(context.Context, uuid.UUID) error
-	MarkInquiryNotificationFailed(context.Context, uuid.UUID, string) error
+	MarkInquiryNotificationEnqueued(context.Context, uuid.UUID, int) error
+	MarkInquiryNotificationFailed(context.Context, uuid.UUID, int, string) error
 }
 
 type EmailPayload struct {

@@ -22,6 +22,7 @@ type Handler struct {
 	repository         Repository
 	threadLimiter      *security.FixedWindowLimiter
 	postLimiter        *security.FixedWindowLimiter
+	mentionLimiter     *security.FixedWindowLimiter
 	experienceLimiter  *security.FixedWindowLimiter
 	revisionLimiter    *security.FixedWindowLimiter
 	reactionLimiter    *security.FixedWindowLimiter
@@ -46,6 +47,7 @@ func NewHandler(authService *auth.Service, repository Repository) (*Handler, err
 		// generous — reactions in particular are cheap/frequent by nature.
 		threadLimiter:     security.NewFixedWindowLimiter(10, time.Minute, 10000),
 		postLimiter:       security.NewFixedWindowLimiter(20, time.Minute, 10000),
+		mentionLimiter:    security.NewFixedWindowLimiter(60, time.Minute, 10000),
 		experienceLimiter: security.NewFixedWindowLimiter(10, time.Minute, 10000),
 		revisionLimiter:   security.NewFixedWindowLimiter(10, time.Minute, 10000),
 		reactionLimiter:   security.NewFixedWindowLimiter(60, time.Minute, 10000),
@@ -71,12 +73,15 @@ func (h *Handler) ConfigureDistributedLimiter(limiter security.DistributedLimite
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/forum/spaces", h.listSpaces)
+	mux.HandleFunc("GET /api/v1/forum/mention-suggestions", h.mentionSuggestions)
 	mux.HandleFunc("POST /api/v1/forum/spaces/{spaceID}/join", h.joinSpace)
 	mux.HandleFunc("POST /api/v1/forum/spaces/{spaceID}/leave", h.leaveSpace)
 	mux.HandleFunc("GET /api/v1/forum/spaces/{spaceID}/threads", h.listThreads)
 	mux.HandleFunc("POST /api/v1/forum/spaces/{spaceID}/threads", h.createThread)
 	mux.HandleFunc("GET /api/v1/forum/threads/{threadID}/posts", h.listPosts)
 	mux.HandleFunc("POST /api/v1/forum/threads/{threadID}/posts", h.createPost)
+	mux.HandleFunc("PATCH /api/v1/forum/posts/{postID}", h.updateOwnPost)
+	mux.HandleFunc("DELETE /api/v1/forum/posts/{postID}", h.withdrawOwnPost)
 	mux.HandleFunc("GET /api/v1/experiences", h.listExperiences)
 	mux.HandleFunc("GET /api/v1/experiences/{experienceID}", h.getExperience)
 	mux.HandleFunc("POST /api/v1/experiences", h.createExperience)
@@ -175,6 +180,7 @@ func (h *Handler) listPosts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	posts, nextCursor, err := h.repository.ListPosts(r.Context(), h.optionalAccountID(r), threadID, limit, cursor)
 	if err != nil {
 		h.writeRepositoryError(w, err)
@@ -229,18 +235,63 @@ func (h *Handler) createPost(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Body               string     `json:"body"`
 		QuotedExperienceID *uuid.UUID `json:"quoted_experience_id"`
+		ReplyToPostID      *uuid.UUID `json:"reply_to_post_id"`
 	}
 	if err := decodeContentJSON(r, &input); err != nil || strings.TrimSpace(input.Body) == "" || len(input.Body) > 100000 {
 		writeContentError(w, http.StatusBadRequest, "invalid_post", "post data is invalid")
 		return
 	}
-	post, err := h.repository.CreatePost(r.Context(), session.Session.Account.ID, threadID, strings.TrimSpace(input.Body), input.QuotedExperienceID)
+	post, err := h.repository.CreatePost(r.Context(), session.Session.Account.ID, threadID, strings.TrimSpace(input.Body), input.QuotedExperienceID, input.ReplyToPostID)
 	if err != nil {
 		h.writeRepositoryError(w, err)
 		return
 	}
 	h.notifyForumPost(r, session.Session.Account, threadID, post.ID, post.Body, post.Body, true)
 	writeContentJSON(w, http.StatusCreated, map[string]any{"data": post})
+}
+
+func (h *Handler) updateOwnPost(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireVerifiedIdentity(w, r)
+	if !ok {
+		return
+	}
+	if !h.checkRateLimit(w, r, h.postLimiter, "content-post", session.Session.Account.ID.String(), 20, time.Minute) {
+		return
+	}
+	postID, err := uuid.Parse(r.PathValue("postID"))
+	if err != nil {
+		writeContentError(w, http.StatusBadRequest, "invalid_post_id", "post id is invalid")
+		return
+	}
+	var input struct {
+		Body string `json:"body"`
+	}
+	if err := decodeContentJSON(r, &input); err != nil || strings.TrimSpace(input.Body) == "" || len(input.Body) > 100000 {
+		writeContentError(w, http.StatusBadRequest, "invalid_post", "post data is invalid")
+		return
+	}
+	if err := h.repository.UpdateOwnPost(r.Context(), session.Session.Account.ID, postID, strings.TrimSpace(input.Body)); err != nil {
+		h.writeRepositoryError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) withdrawOwnPost(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireMutation(w, r)
+	if !ok {
+		return
+	}
+	postID, err := uuid.Parse(r.PathValue("postID"))
+	if err != nil {
+		writeContentError(w, http.StatusBadRequest, "invalid_post_id", "post id is invalid")
+		return
+	}
+	if err := h.repository.WithdrawOwnPost(r.Context(), session.Session.Account.ID, postID); err != nil {
+		h.writeRepositoryError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) listExperiences(w http.ResponseWriter, r *http.Request) {

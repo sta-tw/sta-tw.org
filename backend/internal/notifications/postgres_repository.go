@@ -84,9 +84,17 @@ func (r *PostgresRepository) CreateInApp(ctx context.Context, accountID uuid.UUI
 	err = r.pool.QueryRow(ctx, `
 		INSERT INTO notifications (account_id, kind, dedup_key, title_ciphertext, body_ciphertext)
 		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (account_id, dedup_key) DO UPDATE SET dedup_key = EXCLUDED.dedup_key
+		ON CONFLICT (account_id, dedup_key) DO NOTHING
 		RETURNING id::text, kind, title_ciphertext, body_ciphertext, read_at, created_at
 	`, accountID, kind, dedupKey, titleCiphertext, bodyCiphertext).Scan(&idText, &notification.Kind, &titleCiphertext, &bodyCiphertext, &notification.ReadAt, &notification.CreatedAt)
+	created := err == nil
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = r.pool.QueryRow(ctx, `
+			SELECT id::text, kind, title_ciphertext, body_ciphertext, read_at, created_at
+			FROM notifications
+			WHERE account_id = $1 AND dedup_key = $2
+		`, accountID, dedupKey).Scan(&idText, &notification.Kind, &titleCiphertext, &bodyCiphertext, &notification.ReadAt, &notification.CreatedAt)
+	}
 	if err != nil {
 		return Notification{}, mapNotificationError(err)
 	}
@@ -102,7 +110,7 @@ func (r *PostgresRepository) CreateInApp(ctx context.Context, accountID uuid.UUI
 	if err != nil {
 		return Notification{}, err
 	}
-	if r.publisher != nil {
+	if created && r.publisher != nil {
 		// Best effort: never fail the write because the live channel is down.
 		_ = r.publisher.PublishData(ctx, "notifications:"+accountID.String(), "notification.created", map[string]any{
 			"id":         notification.ID,
@@ -306,60 +314,56 @@ func (r *PostgresRepository) ClaimEmailOutbox(ctx context.Context, limit int) ([
 	if limit < 1 || limit > 100 {
 		limit = 20
 	}
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `
-		SELECT id::text, recipient_ciphertext, payload_ciphertext
-		FROM email_outbox
-		WHERE (status IN ('pending', 'failed') AND available_at <= CURRENT_TIMESTAMP)
-		   OR (status = 'processing' AND updated_at < CURRENT_TIMESTAMP - INTERVAL '5 minutes')
-		ORDER BY created_at
-		LIMIT $1
-		FOR UPDATE SKIP LOCKED
+	rows, err := r.pool.Query(ctx, `
+		WITH due AS (
+			SELECT id
+			FROM email_outbox
+			WHERE (status IN ('pending', 'failed') AND available_at <= CURRENT_TIMESTAMP)
+			   OR (status = 'processing' AND updated_at < CURRENT_TIMESTAMP - INTERVAL '5 minutes')
+			ORDER BY created_at, id
+			LIMIT $1
+			FOR UPDATE SKIP LOCKED
+		), claimed AS (
+			UPDATE email_outbox AS outbox
+			SET status = CASE WHEN attempt_count >= max_attempts THEN 'abandoned' ELSE 'processing' END,
+			    last_error = CASE WHEN attempt_count >= max_attempts
+			                      THEN COALESCE(last_error, 'email delivery retry limit reached')
+			                      ELSE last_error END,
+			    attempt_count = CASE WHEN attempt_count < max_attempts THEN attempt_count + 1 ELSE attempt_count END,
+			    updated_at = CURRENT_TIMESTAMP
+			FROM due
+			WHERE outbox.id = due.id
+			RETURNING outbox.id, recipient_ciphertext, payload_ciphertext, created_at, status, attempt_count
+		)
+		SELECT id, recipient_ciphertext, payload_ciphertext, attempt_count
+		FROM claimed
+		WHERE status = 'processing'
+		ORDER BY created_at, id
 	`, limit)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	tasks := make([]EmailTask, 0, limit)
 	for rows.Next() {
 		var task EmailTask
-		var idText string
-		if err := rows.Scan(&idText, &task.RecipientCiphertext, &task.PayloadCiphertext); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		task.ID, err = uuid.Parse(idText)
-		if err != nil {
-			rows.Close()
+		if err := rows.Scan(&task.ID, &task.RecipientCiphertext, &task.PayloadCiphertext, &task.Attempt); err != nil {
 			return nil, err
 		}
 		tasks = append(tasks, task)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-	for _, task := range tasks {
-		if _, err := tx.Exec(ctx, `UPDATE email_outbox SET status = 'processing', attempt_count = attempt_count + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $1`, task.ID); err != nil {
-			return nil, err
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return tasks, nil
 }
 
-func (r *PostgresRepository) MarkEmailSent(ctx context.Context, id uuid.UUID) error {
-	_, err := r.pool.Exec(ctx, `UPDATE email_outbox SET status = 'sent', last_error = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1`, id)
+func (r *PostgresRepository) MarkEmailSent(ctx context.Context, id uuid.UUID, attempt int) error {
+	_, err := r.pool.Exec(ctx, `UPDATE email_outbox SET status = 'sent', last_error = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND status = 'processing' AND attempt_count = $2`, id, attempt)
 	return err
 }
 
-func (r *PostgresRepository) MarkEmailFailed(ctx context.Context, id uuid.UUID, message string) error {
+func (r *PostgresRepository) MarkEmailFailed(ctx context.Context, id uuid.UUID, attempt int, message string) error {
 	if len(message) > 500 {
 		message = message[:500]
 	}
@@ -369,8 +373,8 @@ func (r *PostgresRepository) MarkEmailFailed(ctx context.Context, id uuid.UUID, 
 		    last_error = $2,
 		    available_at = CURRENT_TIMESTAMP + (INTERVAL '30 seconds' * LEAST(GREATEST(attempt_count, 1), 10)),
 		    updated_at = CURRENT_TIMESTAMP
-		WHERE id = $1
-	`, id, message)
+		WHERE id = $1 AND status = 'processing' AND attempt_count = $3
+	`, id, message, attempt)
 	return err
 }
 
@@ -378,69 +382,60 @@ func (r *PostgresRepository) ClaimInquiryNotifications(ctx context.Context, limi
 	if limit < 1 || limit > 100 {
 		limit = 20
 	}
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `
-		SELECT i.id::text, a.account_id::text, i.application_id::text, i.inquiry_round, i.response_deadline
-		FROM willingness_inquiries i
-		JOIN applications a ON a.id = i.application_id
-		WHERE ((i.notification_status IN ('pending', 'failed') AND i.notification_available_at <= CURRENT_TIMESTAMP)
-		   OR (i.notification_status = 'processing' AND i.updated_at < CURRENT_TIMESTAMP - INTERVAL '5 minutes'))
-		  AND NOT EXISTS (SELECT 1 FROM willingness_response_events e WHERE e.inquiry_id = i.id)
-		ORDER BY i.created_at
-		LIMIT $1
-		FOR UPDATE OF i SKIP LOCKED
+	rows, err := r.pool.Query(ctx, `
+		WITH due AS (
+			SELECT i.id
+			FROM willingness_inquiries i
+			WHERE ((i.notification_status IN ('pending', 'failed') AND i.notification_available_at <= CURRENT_TIMESTAMP)
+			   OR (i.notification_status = 'processing' AND i.updated_at < CURRENT_TIMESTAMP - INTERVAL '5 minutes'))
+			  AND NOT EXISTS (SELECT 1 FROM willingness_response_events e WHERE e.inquiry_id = i.id)
+			ORDER BY i.created_at, i.id
+			LIMIT $1
+			FOR UPDATE OF i SKIP LOCKED
+		), claimed AS (
+			UPDATE willingness_inquiries i
+			SET notification_status = CASE WHEN notification_attempt_count >= notification_max_attempts
+			                               THEN 'abandoned' ELSE 'processing' END,
+			    notification_error = CASE WHEN notification_attempt_count >= notification_max_attempts
+			                              THEN COALESCE(notification_error, 'inquiry notification retry limit reached')
+			                              ELSE notification_error END,
+			    notification_attempt_count = CASE WHEN notification_attempt_count < notification_max_attempts
+			                                      THEN notification_attempt_count + 1 ELSE notification_attempt_count END,
+			    updated_at = CURRENT_TIMESTAMP
+			FROM due
+			WHERE i.id = due.id
+			RETURNING i.id, application_id, inquiry_round, response_deadline, created_at, notification_status, notification_attempt_count
+		)
+		SELECT c.id, a.account_id, c.application_id, c.inquiry_round, c.response_deadline, c.notification_attempt_count
+		FROM claimed c
+		JOIN applications a ON a.id = c.application_id
+		WHERE c.notification_status = 'processing'
+		ORDER BY c.created_at, c.id
 	`, limit)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	tasks := make([]InquiryNotificationTask, 0, limit)
 	for rows.Next() {
 		var task InquiryNotificationTask
-		var idText, accountIDText, applicationIDText string
-		if err := rows.Scan(&idText, &accountIDText, &applicationIDText, &task.InquiryRound, &task.ResponseDeadline); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if task.ID, err = uuid.Parse(idText); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if task.AccountID, err = uuid.Parse(accountIDText); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if task.ApplicationID, err = uuid.Parse(applicationIDText); err != nil {
-			rows.Close()
+		if err := rows.Scan(&task.ID, &task.AccountID, &task.ApplicationID, &task.InquiryRound, &task.ResponseDeadline, &task.Attempt); err != nil {
 			return nil, err
 		}
 		tasks = append(tasks, task)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-	for _, task := range tasks {
-		if _, err := tx.Exec(ctx, `UPDATE willingness_inquiries SET notification_status = 'processing', notification_attempt_count = notification_attempt_count + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $1`, task.ID); err != nil {
-			return nil, err
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return tasks, nil
 }
 
-func (r *PostgresRepository) MarkInquiryNotificationEnqueued(ctx context.Context, id uuid.UUID) error {
-	_, err := r.pool.Exec(ctx, `UPDATE willingness_inquiries SET notification_status = 'enqueued', notification_enqueued_at = CURRENT_TIMESTAMP, notification_error = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1`, id)
+func (r *PostgresRepository) MarkInquiryNotificationEnqueued(ctx context.Context, id uuid.UUID, attempt int) error {
+	_, err := r.pool.Exec(ctx, `UPDATE willingness_inquiries SET notification_status = 'enqueued', notification_enqueued_at = CURRENT_TIMESTAMP, notification_error = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND notification_status = 'processing' AND notification_attempt_count = $2`, id, attempt)
 	return err
 }
 
-func (r *PostgresRepository) MarkInquiryNotificationFailed(ctx context.Context, id uuid.UUID, message string) error {
+func (r *PostgresRepository) MarkInquiryNotificationFailed(ctx context.Context, id uuid.UUID, attempt int, message string) error {
 	if len(message) > 500 {
 		message = message[:500]
 	}
@@ -450,8 +445,8 @@ func (r *PostgresRepository) MarkInquiryNotificationFailed(ctx context.Context, 
 		    notification_error = $2,
 		    notification_available_at = CURRENT_TIMESTAMP + (INTERVAL '30 seconds' * LEAST(GREATEST(notification_attempt_count, 1), 10)),
 		    updated_at = CURRENT_TIMESTAMP
-		WHERE id = $1
-	`, id, message)
+		WHERE id = $1 AND notification_status = 'processing' AND notification_attempt_count = $3
+	`, id, message, attempt)
 	return err
 }
 

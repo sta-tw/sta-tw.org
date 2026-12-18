@@ -206,7 +206,7 @@ function EditorForm({ experience }: { experience: MyExperience | null }) {
                         <Field
                             label="內文"
                             required
-                            hint="支援 Markdown：# 標題、**粗體**、- 清單、[連結](https://…)、![圖片](https://…)。"
+                            hint="支援 Markdown/GFM；Shift+Enter 會換行。區塊語法：:::spoiler 標題／:::warning，結尾加 :::。"
                             error={shown(errors.body)}
                         >
                             <Textarea

@@ -68,3 +68,63 @@ func TestUnreadCountAndMarkAllRead(t *testing.T) {
 		t.Fatalf("other account unread = %d, want 1 (leaked mark-all)", n)
 	}
 }
+
+type countingPublisher struct {
+	calls int
+}
+
+func (p *countingPublisher) PublishData(context.Context, string, string, any) error {
+	p.calls++
+	return nil
+}
+
+func TestNotificationPreferencesAndRetry(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := context.Background()
+	cipher, err := auth.NewFieldCipher(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := NewPostgresRepository(pool, cipher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publisher := &countingPublisher{}
+	repo.SetEventPublisher(publisher)
+	acct := dbtest.InsertAccount(t, ctx, pool, "")
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO notification_preferences (account_id, email_enabled, kinds)
+		VALUES ($1, false, '{"support":false}')
+	`, acct); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.CreateInApp(ctx, acct, "support", "disabled", "title", "body"); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"support", "willingness", "password_reset"} {
+		if err := repo.EnqueueEmailForAccount(ctx, acct, kind, "title", "body", "", kind); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := repo.CreateInApp(ctx, acct, "willingness", "retry", "title", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := repo.CreateInApp(ctx, acct, "willingness", "retry", "new title", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID != second.ID || second.Title != first.Title || publisher.calls != 1 {
+		t.Fatalf("retry changed notification or emitted another event, calls = %d", publisher.calls)
+	}
+	if count, err := repo.UnreadCount(ctx, acct); err != nil || count != 1 {
+		t.Fatalf("unread = %d, %v; want 1", count, err)
+	}
+	var count int
+	var firstKey string
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*), COALESCE(min(dedup_key), '') FROM email_outbox WHERE account_id = $1
+	`, acct).Scan(&count, &firstKey); err != nil || count != 1 || firstKey != "password_reset" {
+		t.Fatalf("email outbox = %d, %q, %v; want only password reset", count, firstKey, err)
+	}
+}

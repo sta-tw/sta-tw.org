@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, ChevronDown, Download, FileText, Folder, Heart } from "lucide-react";
+import { Bookmark, ChevronDown, Download, Eye, FileText, Folder, Heart } from "lucide-react";
 import Link from "next/link";
 import { Collapsible } from "radix-ui";
 import { usePathname, useRouter } from "next/navigation";
@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
 import {
     getPortfolioItemDownload,
+    portfolioItemPreviewUrl,
     likePortfolio,
     portfolioLabel,
     portfolioUpdatedAt,
@@ -106,28 +107,42 @@ export default function PortfolioCard({
                 <Collapsible.Content className="border-t border-ink/10 px-4 pb-4 sm:px-5 sm:pb-5">
                     <ol className="divide-y divide-ink/10">
                         {portfolio.items.map((item, index) => (
-                            <li key={item.id} className="flex items-center gap-3 py-3">
-                                <FileText aria-hidden className="size-5 shrink-0 text-copy-muted" />
-                                <div className="min-w-0 flex-1">
-                                    <p className="font-sans text-base break-words text-ink">
-                                        {String(index + 1).padStart(2, "0")} - {item.name}
-                                    </p>
-                                    <p className="font-sans text-sm text-copy-muted">
-                                        PDF · {formatBytes(item.file_size_bytes)} · 更新於{" "}
-                                        <time dateTime={item.updated_at}>
-                                            {formatNumericDate(item.updated_at)}
-                                        </time>
-                                    </p>
+                            <li key={item.id}>
+                                <div className="flex items-center gap-2 py-3 sm:gap-3">
+                                    <FileText
+                                        aria-hidden
+                                        className="size-5 shrink-0 text-copy-muted"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                        <p className="font-sans text-base break-words text-ink">
+                                            {String(index + 1).padStart(2, "0")} - {item.name}
+                                        </p>
+                                        <p className="font-sans text-sm text-copy-muted">
+                                            PDF · {formatBytes(item.file_size_bytes)} · 更新於{" "}
+                                            <time dateTime={item.updated_at}>
+                                                {formatNumericDate(item.updated_at)}
+                                            </time>
+                                        </p>
+                                    </div>
+                                    <a
+                                        href={portfolioItemPreviewUrl(item.id)}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        aria-label={`在新分頁預覽 ${item.name}`}
+                                        className={iconButtonClass}
+                                    >
+                                        <Eye aria-hidden className="size-5" />
+                                    </a>
+                                    <button
+                                        type="button"
+                                        aria-label={`下載 ${item.name}`}
+                                        className={iconButtonClass}
+                                        disabled={download.pending === item.id}
+                                        onClick={() => download.start(item.id)}
+                                    >
+                                        <Download aria-hidden className="size-5" />
+                                    </button>
                                 </div>
-                                <button
-                                    type="button"
-                                    aria-label={`下載 ${item.name}`}
-                                    className={iconButtonClass}
-                                    disabled={download.pending === item.id}
-                                    onClick={() => download.start(item.id)}
-                                >
-                                    <Download aria-hidden className="size-5" />
-                                </button>
                             </li>
                         ))}
                     </ol>

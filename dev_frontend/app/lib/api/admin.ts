@@ -352,6 +352,18 @@ export interface PreviewMaintenanceSetting {
     value: boolean;
     is_set?: boolean;
     updated_at?: string | null;
+    promotion?: PreviewFrontendPromotion | null;
+}
+
+export interface PreviewFrontendPromotion {
+    id: string;
+    status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+    requested_at: string;
+    requested_by: string;
+    started_at?: string;
+    completed_at?: string;
+    source_sha256?: string;
+    error?: string;
 }
 
 /** GET /api/v1/admin/settings/preview-maintenance — 特.tw preview host. */

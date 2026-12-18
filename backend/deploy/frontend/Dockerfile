@@ -19,6 +19,8 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV HOSTNAME="0.0.0.0"
 ENV PORT=3000
+ARG STA_FRONTEND_SOURCE_SHA256=unversioned
+LABEL com.sta.frontend.source-sha256=$STA_FRONTEND_SOURCE_SHA256
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
