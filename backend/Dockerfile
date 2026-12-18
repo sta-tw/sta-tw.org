@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- build stage -------------------------------------------------------------
-FROM golang:1.26.11 AS build
+FROM golang:1.26.12 AS build
 WORKDIR /src
 
 # Dependency layer (cached until go.mod/go.sum change).
