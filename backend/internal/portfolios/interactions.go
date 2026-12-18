@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -133,4 +134,38 @@ func (h *Handler) recordView(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// notifyReview tells the owner an admin approved or rejected the portfolio.
+// Failures are logged, never returned.
+func (h *Handler) notifyReview(r *http.Request, portfolioID uuid.UUID, input ReviewInput) {
+	labels, ok := h.repository.(labelRepository)
+	if h.notifier == nil || !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+	defer cancel()
+	access, err := h.repository.GetAccess(ctx, portfolioID)
+	if err != nil || access.OwnerAccountID == uuid.Nil {
+		slog.WarnContext(ctx, "portfolio review notification lookup failed", "error", err)
+		return
+	}
+	label, err := labels.Label(ctx, portfolioID)
+	if err != nil {
+		slog.WarnContext(ctx, "portfolio review notification lookup failed", "error", err)
+		return
+	}
+	var message, body string
+	if input.Approved {
+		message = "你的備審（" + label + "）已通過審核"
+		body = message + "。"
+	} else {
+		message = "你的備審（" + label + "）未通過審核"
+		body = message + "。原因：" + strings.TrimSpace(input.Reason)
+	}
+	dedup := "content_review:portfolio:" + portfolioID.String() + ":" + time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := h.notifier.Notify(ctx, access.OwnerAccountID, notifications.KindContentReview,
+		dedup, message, body, "/account/portfolio/"); err != nil {
+		slog.WarnContext(ctx, "portfolio review notification failed", "error", err)
+	}
 }

@@ -17,7 +17,7 @@ import (
 
 func TestKindWhitelistAndDefaults(t *testing.T) {
 	want := map[string]bool{
-		"verification_open": false, "saved_program_schedule": false, "willingness": true, "support": true,
+		"verification_open": false, "saved_program_schedule": false, "willingness": true, "support": true, "content_review": true,
 		"portfolio_views": false, "portfolio_likes": false, "experience_views": false,
 		"experience_reactions": false, "forum_replies": true, "forum_mentions": true,
 	}

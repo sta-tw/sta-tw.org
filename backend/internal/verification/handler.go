@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,6 +62,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/verification/requests/pending", h.listPendingRequests)
 	mux.HandleFunc("GET /api/v1/admin/verification/requests/{requestID}/documents", h.listDocuments)
 	mux.HandleFunc("GET /api/v1/admin/verification/requests/{requestID}/documents/{documentID}/download", h.downloadDocument)
+	mux.HandleFunc("GET /api/v1/admin/verification/requests/{requestID}/documents/{documentID}/content", h.documentContent)
 	mux.HandleFunc("POST /api/v1/admin/verification/requests/{requestID}/review", h.reviewDocumentRequest)
 	mux.HandleFunc("GET /api/v1/admin/verification/domains", h.listDomains)
 	mux.HandleFunc("POST /api/v1/admin/verification/domains", h.addDomain)
@@ -298,6 +302,58 @@ func (h *Handler) downloadDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeVerificationJSON(w, http.StatusOK, map[string]any{"data": document, "url": url.String(), "expires_in": 300})
+}
+
+// documentContent streams a verification document through the API so the
+// admin page can preview it in-site (the CSP blocks framing presigned
+// object-storage URLs). Only PDF and image types are served inline.
+func (h *Handler) documentContent(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	reader, ok := h.blobStore.(storage.BlobReader)
+	if h.blobStore == nil || !ok {
+		writeVerificationError(w, http.StatusServiceUnavailable, "storage_unavailable", "verification storage is unavailable")
+		return
+	}
+	requestID, err := uuid.Parse(r.PathValue("requestID"))
+	if err != nil {
+		writeVerificationError(w, http.StatusBadRequest, "invalid_request_id", "request id is invalid")
+		return
+	}
+	documentID, err := uuid.Parse(r.PathValue("documentID"))
+	if err != nil {
+		writeVerificationError(w, http.StatusBadRequest, "invalid_document_id", "document id is invalid")
+		return
+	}
+	document, err := h.repository.GetDocument(r.Context(), session.Session.Account.ID, requestID, documentID)
+	if err != nil {
+		h.writeServiceError(w, err)
+		return
+	}
+	object, err := reader.Get(r.Context(), document.StorageKey)
+	if err != nil {
+		writeVerificationError(w, http.StatusBadGateway, "storage_unavailable", "verification storage is unavailable")
+		return
+	}
+	defer object.Close()
+	contentType := strings.ToLower(strings.TrimSpace(document.MIMEType))
+	disposition := "inline"
+	if contentType != "application/pdf" && contentType != "image/png" && contentType != "image/jpeg" && contentType != "image/webp" && contentType != "image/gif" {
+		contentType = "application/octet-stream"
+		disposition = "attachment"
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": document.OriginalFileName}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	if object.Size > 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(object.Size, 10))
+	}
+	_, _ = io.Copy(w, object)
 }
 
 func (h *Handler) listDomains(w http.ResponseWriter, r *http.Request) {
