@@ -552,6 +552,7 @@ func (h *Handler) reviewExperience(w http.ResponseWriter, r *http.Request) {
 		h.writeRepositoryError(w, err)
 		return
 	}
+	h.notifyExperienceReview(r, experience, revisionID, input)
 	writeContentJSON(w, http.StatusOK, map[string]any{"data": experience})
 }
 

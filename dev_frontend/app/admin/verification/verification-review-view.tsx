@@ -18,7 +18,7 @@ import Notice from "../../components/notice";
 import { StatusBadge } from "../../components/status";
 import { identityTypeLabels } from "../../lib/api/profile";
 import {
-    getAdminVerificationDocumentPreview,
+    getAdminVerificationDocumentContent,
     listAdminVerificationDocuments,
     listPendingAdminVerificationRequests,
     reviewAdminVerificationRequest,
@@ -74,6 +74,13 @@ export default function VerificationReviewView() {
     const [documents, setDocuments] = useState<VerificationDocument[] | null>(null);
     const [preview, setPreview] = useState<{ documentID: string; url: string } | null>(null);
     const [previewLoadingID, setPreviewLoadingID] = useState<string | null>(null);
+    // Blob URLs hold the document in memory until revoked.
+    useEffect(() => {
+        const url = preview?.url;
+        return () => {
+            if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+        };
+    }, [preview?.url]);
     const [queueLoading, setQueueLoading] = useState(false);
     const [queueError, setQueueError] = useState<string | null>(null);
     const [documentsError, setDocumentsError] = useState<string | null>(null);
@@ -142,12 +149,12 @@ export default function VerificationReviewView() {
         setPreviewLoadingID(document.id);
         setDocumentsError(null);
         try {
-            const result = await getAdminVerificationDocumentPreview(
+            const blob = await getAdminVerificationDocumentContent(
                 requestID,
                 document.id,
                 mfaCode || undefined
             );
-            setPreview({ documentID: document.id, url: result.url });
+            setPreview({ documentID: document.id, url: URL.createObjectURL(blob) });
         } catch (cause) {
             setDocumentsError(describeError(cause));
         } finally {

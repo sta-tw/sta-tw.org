@@ -67,6 +67,12 @@ export const NOTIFICATION_KINDS: readonly NotificationKind[] = [
     },
     { kind: "support", group: "personal", label: "客服回覆", defaultEnabled: true },
     {
+        kind: "content_review",
+        group: "personal",
+        label: "文章與備審的審核結果",
+        defaultEnabled: true
+    },
+    {
         kind: "portfolio_views",
         group: "interaction",
         label: "你的交換／公開備審達到 100、500 及 1000 次瀏覽",
@@ -110,6 +116,7 @@ const KIND_BADGES: Record<string, string> = {
     saved_program_schedule: "校系報名",
     willingness: "交叉查榜",
     support: "客服回覆",
+    content_review: "審核結果",
     portfolio_views: "備審瀏覽",
     portfolio_likes: "備審按讚",
     experience_views: "文章瀏覽",
