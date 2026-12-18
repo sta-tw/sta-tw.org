@@ -59,6 +59,15 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if len(os.Args) == 2 && os.Args[1] == "activation-bounce-alerts" {
+		destination := auth.NormalizeEmail(os.Getenv("STA_ACTIVATION_BOUNCE_ALERT_EMAIL"))
+		if destination == "" {
+			return errors.New("STA_ACTIVATION_BOUNCE_ALERT_EMAIL is required")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		return repository.EnqueueActivationBounceAlerts(ctx, os.Stdin, destination)
+	}
 	discordBotToken := cfg.DiscordOAuthBot()
 	repository.ConfigureDelivery(cfg.PublicBaseURL, discordBotToken != "")
 	var discordDMWorker *notifications.DiscordDMWorker

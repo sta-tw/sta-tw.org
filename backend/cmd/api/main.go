@@ -696,11 +696,6 @@ func run(logger *slog.Logger) error {
 			}
 
 			if cfg.DiscordMailBotToken != "" {
-				// Purely cosmetic: keeps the bot showing "online" in Discord
-				// so a human has a quick at-a-glance health signal. Every
-				// actual feature is plain HTTPS and doesn't depend on this
-				// connection at all — see discordmail.RunPresence's doc
-				// comment.
 				go discordmail.RunPresence(hubCtx, cfg.DiscordMailBotToken, logger)
 			}
 

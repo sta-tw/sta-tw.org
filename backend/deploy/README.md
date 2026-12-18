@@ -1,7 +1,7 @@
 # Deploying STA (single host, docker compose)
 
 `docker-compose.yml` runs the whole stack on one machine: PostgreSQL, MinIO,
-optionally RabbitMQ, ClamAV, MailHog (local SMTP capture), SearXNG, the Go API,
+optionally RabbitMQ, ClamAV, MailHog (local SMTP capture), the Go API,
 the Go workers, the two Python workers, a request-time Next.js frontend, and
 **Caddy** as the public reverse proxy. `/api/*`, `/sitemap.xml`, and `/llms.txt`
 go to `api`; page requests go to the Next.js server. This is the setup used
@@ -54,6 +54,20 @@ curl -fsS localhost:8080/readyz           # {"status":"ready","checks":{...}}
 curl -fsS localhost:8080/api/v1/meta
 curl -fsS localhost:8080/metrics | grep sta_http
 ```
+
+## 特.tw 開發版發布
+
+管理後台的「預覽入口（特.tw）」在維護模式時，管理員可預覽 `dev_frontend/`，其他訪客會看到維護頁。按下「發布開發版並結束維護」後，API 會把工作排入 `app_settings`；只有主機端的固定發布工作者能建置並切換正式 `frontend`。API 容器不需要 Docker socket。
+
+正式主機須以可執行 Docker 的 `sta` 帳號安裝發布工作者，並由 cron 每分鐘檢查一次佇列：
+
+```sh
+install -d -m 0750 /home/sta/bin
+install -m 0750 scripts/promote-preview-frontend.sh /home/sta/bin/promote-preview-frontend
+(crontab -l 2>/dev/null | grep -Fv '/home/sta/bin/promote-preview-frontend'; printf '%s\n' '* * * * * /home/sta/bin/promote-preview-frontend >>/home/sta/preview-frontend-promotion.log 2>&1') | crontab -
+```
+
+工作者只接受資料庫中的工作 ID，不執行 API 傳入的命令或路徑。它會從正式 frontend 的 Compose 標籤讀取目前 release，建置 `dev_frontend/` 並設定 `NEXT_PUBLIC_STA_PREVIEW_MODE=false`，先啟動候選容器並等待健康檢查，再只重建 `frontend`。正式容器健康後，才會在同一個資料庫交易中完成工作並解除特.tw 維護閘門。建置或健康檢查失敗時會回復原 Compose 設定、保持維護模式，並記錄失敗狀態。若正式前端已健康但資料庫交易結果未確認，工作者會記錄錯誤並保留舊 override 備份供人工回復。成功升版會保留舊映像標籤及 Compose override 備份供回復。
 
 `/readyz` reports a per-dependency `checks` object (database, and — when
 configured — object_storage, clamav, broker) and returns 503 until all pass.
@@ -113,8 +127,9 @@ docker compose run --rm api account-tool -mode erase -account <uuid|username> -r
 
 ## Ports
 
-All host bindings are on `127.0.0.1` and overridable via `STA_COMPOSE_*` in
-`.env` (change them if a port is already taken):
+Host bindings are overridable via `STA_COMPOSE_*` in `.env` (change them if a
+port is already taken). Postfix SMTP port 25 is the public inbound mail
+listener; the other listed ports bind to `127.0.0.1`:
 
 | Service | Default host port |
 |---|---|
@@ -123,7 +138,7 @@ All host bindings are on `127.0.0.1` and overridable via `STA_COMPOSE_*` in
 | minio API / console | 9000 / 9001 |
 | rabbitmq AMQP / management | 5672 / 15672 |
 | mailhog UI | 8025 |
-| searxng | 8888 |
+| Postfix SMTP (public inbound mail) | 25 |
 
 ## Images
 
@@ -139,3 +154,12 @@ All host bindings are on `127.0.0.1` and overridable via `STA_COMPOSE_*` in
 `STA_SHUTDOWN_TIMEOUT` (compose gives them a 20s `stop_grace_period`). The
 Python workers stop at their next loop boundary. `docker compose down` is clean;
 add `-v` to also drop the Postgres/MinIO/RabbitMQ/ClamAV volumes.
+
+### Google／Discord 第三方登入
+
+在部署用 `.env` 或秘密管理服務設定 `STA_GOOGLE_CLIENT_ID`、`STA_GOOGLE_CLIENT_SECRET`、`STA_GOOGLE_REDIRECT_URL`，以及 `STA_DISCORD_CLIENT_ID`、`STA_DISCORD_CLIENT_SECRET`、`STA_DISCORD_REDIRECT_URL`。秘密值不可提交版本庫。正式環境回呼網址須與各供應者後台設定完全一致：
+
+- Google：`https://sta-tw.org/api/v1/auth/oauth/google/callback`。登入使用 `openid`、`email`、`profile`；日曆功能另外要求 `https://www.googleapis.com/auth/calendar.events`。
+- Discord：`https://sta-tw.org/api/v1/auth/oauth/discord/callback`。登入使用 `identify`、`email`；不需要 OAuth `guilds` 或 `guilds.members.read` 權限。
+
+首次 Discord 註冊會以伺服器端 Bot 查詢伺服器 `1349295394768556053` 內的身分組 `1482421093829578753`。可透過 `STA_DISCORD_OAUTH_BOT_TOKEN` 指定已加入該伺服器且能查詢成員的 Bot；若未指定，且 `STA_DISCORD_MAIL_GUILD_ID` 為上述伺服器，則沿用 `STA_DISCORD_MAIL_BOT_TOKEN`。Bot token 與 OAuth client secret 是不同憑證。查詢錯誤或缺少 token 時註冊不會放行。Discord 身分組符合者不寄學校驗證信，但系統仍要求填寫主要與學校信箱，且不將主要信箱標記為已驗證。其餘新帳號沿用學校信箱啟用流程。上線前套用全部資料庫 migration，並以實際 Bot、Google／Discord 憑證測試兩種註冊與既有帳號綁定。

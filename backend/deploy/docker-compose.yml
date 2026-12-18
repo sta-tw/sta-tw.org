@@ -23,6 +23,7 @@ x-app-image: &app-image
 
 services:
   postgres:
+    restart: always
     image: postgres:16-alpine
     # pg_stat_statements needs to be loaded at startup (shared_preload_libraries),
     # not just CREATE EXTENSION'd — it hooks the query executor, which can't be
@@ -48,6 +49,7 @@ services:
       retries: 30
 
   minio:
+    restart: always
     image: quay.io/minio/minio:latest
     command: server /data --console-address ":9001"
     environment:
@@ -78,6 +80,7 @@ services:
     restart: "no"
 
   rabbitmq:
+    restart: always
     image: rabbitmq:3-management-alpine
     profiles: ["rabbitmq"]
     environment:
@@ -95,6 +98,7 @@ services:
       retries: 30
 
   clamav:
+    restart: always
     image: clamav/clamav:stable
     volumes:
       - clamav-signatures:/var/lib/clamav
@@ -106,6 +110,7 @@ services:
       start_period: 180s
 
   meilisearch:
+    restart: always
     image: getmeili/meilisearch:v1.11
     environment:
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-sta-local-meili-master-key}
@@ -122,6 +127,7 @@ services:
       retries: 20
 
   redis:
+    restart: always
     image: redis:7-alpine
     command: ["redis-server", "--requirepass", "${STA_REDIS_PASSWORD:?STA_REDIS_PASSWORD is required}", "--appendonly", "yes"]
     environment:
@@ -148,7 +154,7 @@ services:
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
       - /dev/disk/:/dev/disk:ro
-    restart: unless-stopped
+    restart: always
 
   postgres-exporter:
     image: quay.io/prometheuscommunity/postgres-exporter:latest
@@ -157,7 +163,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    restart: unless-stopped
+    restart: always
 
   redis-exporter:
     image: oliver006/redis_exporter:latest
@@ -167,10 +173,17 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-    restart: unless-stopped
+    restart: always
 
   prometheus:
     image: prom/prometheus:latest
+    # Keep 30 days of history (default is 15) so CPU/RAM trends by container
+    # are visible on the dashboard. --config.file and --storage.tsdb.path
+    # must be restated because `command` replaces the image's defaults.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
@@ -178,7 +191,7 @@ services:
       - cadvisor
       - postgres-exporter
       - redis-exporter
-    restart: unless-stopped
+    restart: always
 
   grafana:
     image: grafana/grafana-oss:latest
@@ -226,9 +239,10 @@ services:
       - ./monitoring/provisioned-dashboards:/etc/grafana/provisioned-dashboards:ro
     depends_on:
       - prometheus
-    restart: unless-stopped
+    restart: always
 
   mailhog:
+    restart: always
     image: mailhog/mailhog:latest
     profiles: ["dev"]
     ports:
@@ -292,7 +306,7 @@ services:
         # verification needs the connection name to match the cert.
         aliases:
           - ${STA_MAIL_HOSTNAME:-mail.sta-tw.org}
-    restart: unless-stopped
+    restart: always
 
   # DNS-over-HTTPS resolver for postfix (see the comment on its `dns:` key).
   # Must live on the `default` network, not a second one: Docker's embedded
@@ -322,16 +336,7 @@ services:
     networks:
       default:
         ipv4_address: 172.18.255.53
-    restart: unless-stopped
-
-  searxng:
-    image: searxng/searxng:latest
-    environment:
-      SEARXNG_BASE_URL: http://searxng:8080/
-    volumes:
-      - ./searxng:/etc/searxng:ro
-    ports:
-      - "127.0.0.1:${STA_COMPOSE_SEARXNG_PORT:-8888}:8080"
+    restart: always
 
   migrate:
     <<: *app-image
@@ -344,6 +349,9 @@ services:
   api:
     <<: *app-image
     command: ["api"]
+    environment:
+      # App-originated mail bypasses the inbound route BCC map.
+      STA_SMTP_PORT: ${STA_SMTP_APP_PORT:-2525}
     ports:
       - "127.0.0.1:${STA_COMPOSE_API_PORT:-8080}:8080"
     stop_grace_period: 20s
@@ -364,13 +372,16 @@ services:
       timeout: 6s
       retries: 6
       start_period: 20s
-    restart: unless-stopped
+    restart: always
 
   chat-worker:
     <<: *app-image
     command: ["chat-worker"]
     environment:
       STA_HEALTHCHECK_URL: http://127.0.0.1:9090/healthz
+      # App-originated mail bypasses the inbound route BCC map. Human reply
+      # BCC recipients are still explicitly added by the application.
+      STA_SMTP_PORT: ${STA_SMTP_APP_PORT:-2525}
     healthcheck:
       test: ["CMD", "/app/healthcheck"]
       interval: 15s
@@ -381,7 +392,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    restart: unless-stopped
+    restart: always
 
   notification-worker:
     <<: *app-image
@@ -391,6 +402,8 @@ services:
       replicas: 3
     environment:
       STA_HEALTHCHECK_URL: http://127.0.0.1:9090/healthz
+      # System notifications use the no-address-mappings Postfix listener.
+      STA_SMTP_PORT: ${STA_SMTP_APP_PORT:-2525}
     healthcheck:
       test: ["CMD", "/app/healthcheck"]
       interval: 15s
@@ -403,7 +416,7 @@ services:
         condition: service_healthy
       postfix:
         condition: service_started
-    restart: unless-stopped
+    restart: always
 
   support-worker:
     <<: *app-image
@@ -420,7 +433,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    restart: unless-stopped
+    restart: always
 
   ingestion-worker:
     <<: *app-image
@@ -441,7 +454,7 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    restart: unless-stopped
+    restart: always
 
   python-worker:
     image: sta-worker:local
@@ -460,22 +473,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    restart: unless-stopped
-
-  discovery-worker:
-    image: sta-worker:local
-    build:
-      context: ../worker
-      dockerfile: Dockerfile
-    command: ["worker.sta_worker.discovery"]
-    env_file: [.env]
-    stop_grace_period: 15s
-    depends_on:
-      api:
-        condition: service_healthy
-      searxng:
-        condition: service_started
-    restart: unless-stopped
+    restart: always
 
   annual-maintenance:
     <<: *app-image
@@ -506,7 +504,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    restart: unless-stopped
+    restart: always
 
   caddy:
     image: sta-caddy:local
@@ -536,7 +534,7 @@ services:
         condition: service_healthy
       frontend:
         condition: service_healthy
-    restart: unless-stopped
+    restart: always
 
 networks:
   # Pinned (not left to Compose's auto-allocation) so it never collides with

@@ -480,6 +480,7 @@ type ProgramQuery struct {
 	SchoolCode   string
 	ProgramCode  string
 	Search       string
+	AllYears     bool
 	Limit        int
 	Offset       int
 }

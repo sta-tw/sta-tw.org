@@ -136,7 +136,7 @@ func (h *Handler) listTickets(w http.ResponseWriter, r *http.Request) {
 		writeSupportError(w, http.StatusBadRequest, "invalid_query", "support ticket status is invalid")
 		return
 	}
-	tickets, err := h.repository.ListTickets(r.Context(), &session.Session.Account.ID, status, limit, offset)
+	tickets, err := h.repository.ListTickets(r.Context(), &session.Session.Account.ID, TicketFilter{Status: status}, limit, offset)
 	if err != nil {
 		h.writeRepositoryError(w, err)
 		return
@@ -250,7 +250,21 @@ func (h *Handler) listAdminTickets(w http.ResponseWriter, r *http.Request) {
 		writeSupportError(w, http.StatusBadRequest, "invalid_query", "support ticket status is invalid")
 		return
 	}
-	tickets, err := h.repository.ListTickets(r.Context(), nil, status, limit, offset)
+	query := r.URL.Query()
+	filter := TicketFilter{Status: status, Category: strings.TrimSpace(query.Get("category"))}
+	if filter.Category != "" && !validCategory(filter.Category) {
+		writeSupportError(w, http.StatusBadRequest, "invalid_query", "support ticket category is invalid")
+		return
+	}
+	if value := strings.TrimSpace(query.Get("assigned_to")); value != "" {
+		id, err := uuid.Parse(value)
+		if err != nil || id == uuid.Nil {
+			writeSupportError(w, http.StatusBadRequest, "invalid_query", "support ticket assignee is invalid")
+			return
+		}
+		filter.AssignedTo = &id
+	}
+	tickets, err := h.repository.ListTickets(r.Context(), nil, filter, limit, offset)
 	if err != nil {
 		h.writeRepositoryError(w, err)
 		return
@@ -587,17 +601,29 @@ func (h *Handler) emailWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) requireVerified(w http.ResponseWriter, r *http.Request) (auth.RequestSession, bool) {
+	session, ok := h.requireAuthenticated(w, r)
+	if !ok {
+		return auth.RequestSession{}, false
+	}
+	if !session.Session.Account.EmailVerified {
+		writeSupportError(w, http.StatusForbidden, "email_verification_required", "email verification is required")
+		return auth.RequestSession{}, false
+	}
+	return session, true
+}
+
+func (h *Handler) requireAuthenticated(w http.ResponseWriter, r *http.Request) (auth.RequestSession, bool) {
 	session, err := h.authService.Authenticate(r.Context(), r)
 	if err != nil {
+		if errors.Is(err, auth.ErrAdminMFARateLimited) {
+			writeSupportError(w, http.StatusTooManyRequests, "rate_limited", "too many MFA attempts; try again later")
+			return auth.RequestSession{}, false
+		}
 		if errors.Is(err, auth.ErrAdminMFARequired) || errors.Is(err, auth.ErrAdminMFAInvalid) {
 			writeSupportError(w, http.StatusPreconditionRequired, "admin_mfa_required", "administrator MFA verification is required")
 			return auth.RequestSession{}, false
 		}
 		writeSupportError(w, http.StatusUnauthorized, "unauthorized", "authentication is required")
-		return auth.RequestSession{}, false
-	}
-	if !session.Session.Account.EmailVerified {
-		writeSupportError(w, http.StatusForbidden, "email_verification_required", "email verification is required")
 		return auth.RequestSession{}, false
 	}
 	return session, true
@@ -616,7 +642,7 @@ func (h *Handler) requireVerifiedMutation(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) requireAdmin(w http.ResponseWriter, r *http.Request) (auth.RequestSession, bool) {
-	session, ok := h.requireVerified(w, r)
+	session, ok := h.requireAuthenticated(w, r)
 	if !ok {
 		return auth.RequestSession{}, false
 	}
@@ -717,11 +743,17 @@ func supportPageQuery(r *http.Request) (int, int, error) {
 	var err error
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		limit, err = strconv.Atoi(raw)
+		if err != nil {
+			return 0, 0, ErrInvalidInput
+		}
 	}
 	if raw := r.URL.Query().Get("offset"); raw != "" {
 		offset, err = strconv.Atoi(raw)
+		if err != nil {
+			return 0, 0, ErrInvalidInput
+		}
 	}
-	if err != nil || limit < 1 || limit > 100 || offset < 0 || offset > 10000 {
+	if limit < 1 || limit > 100 || offset < 0 || offset > 10000 {
 		return 0, 0, ErrInvalidInput
 	}
 	return limit, offset, nil
