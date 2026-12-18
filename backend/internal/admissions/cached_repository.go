@@ -90,7 +90,7 @@ func (c *CachedRepository) ListSchools(ctx context.Context, academicYear int) ([
 	return schools, nil
 }
 
-// GetDisplayLatestAcademicYear forwards the uncached catalogue-year setting.
+// GetDisplayLatestAcademicYear forwards the uncached catalog-year setting.
 func (c *CachedRepository) GetDisplayLatestAcademicYear(ctx context.Context) (int, bool, error) {
 	repository, ok := c.inner.(displayLatestAcademicYearReader)
 	if !ok {

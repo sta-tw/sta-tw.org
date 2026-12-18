@@ -130,7 +130,7 @@ func (h *Handler) setPreviewMaintenance(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if cancelledQueuedPromotion {
-			promotion.Status = "cancelled"
+			promotion.Status = "cancelled" //nolint:misspell // stored promotion status value
 			now := time.Now().UTC()
 			promotion.CompletedAt = &now
 			if err := putPreviewPromotion(r.Context(), tx, promotion, session.Session.Account.ID); err != nil {
@@ -143,8 +143,8 @@ func (h *Handler) setPreviewMaintenance(w http.ResponseWriter, r *http.Request) 
 			reason := "preview maintenance mode enabled"
 			if cancelledQueuedPromotion {
 				after["promotion_id"] = promotion.ID
-				after["promotion_status"] = "cancelled"
-				reason = "preview frontend promotion cancelled"
+				after["promotion_status"] = "cancelled"         //nolint:misspell // stored promotion status value
+				reason = "preview frontend promotion cancelled" //nolint:misspell // audit reason matches stored status
 			}
 			if err := writePreviewMaintenanceAudit(r.Context(), tx, session.Session.Account.ID, after, reason); err != nil {
 				writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
