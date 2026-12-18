@@ -241,3 +241,34 @@ func (h *Handler) notifyExperienceReaction(r *http.Request, actor auth.Account, 
 		slog.WarnContext(ctx, "experience reaction notification failed", "error", err)
 	}
 }
+
+// notifyExperienceReview tells the author an admin approved or rejected a
+// submitted revision. Failures are logged, never returned.
+func (h *Handler) notifyExperienceReview(r *http.Request, experience Experience, revisionID uuid.UUID, input ReviewInput) {
+	repository, ok := h.repository.(interactionRepository)
+	if h.notifier == nil || !ok {
+		return
+	}
+	ctx, cancel := notificationContext(r)
+	defer cancel()
+	author, _, err := repository.ExperienceNotificationTarget(ctx, experience.ID)
+	if err != nil || author == uuid.Nil {
+		return
+	}
+	title := strings.TrimSpace(experience.Title)
+	if title == "" {
+		title = "未命名文章"
+	}
+	var message, body string
+	if input.Approved {
+		message = "你的文章「" + title + "」已通過審核"
+		body = message + "，現在已公開。"
+	} else {
+		message = "你的文章「" + title + "」未通過審核"
+		body = message + "。原因：" + strings.TrimSpace(input.Reason)
+	}
+	if _, err := h.notifier.Notify(ctx, author, notifications.KindContentReview,
+		"content_review:experience:"+revisionID.String(), message, body, "/account/articles/"); err != nil {
+		slog.WarnContext(ctx, "experience review notification failed", "error", err)
+	}
+}

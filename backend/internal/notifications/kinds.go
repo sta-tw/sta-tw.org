@@ -19,6 +19,7 @@ const (
 	KindExperienceReactions  = "experience_reactions"
 	KindForumReplies         = "forum_replies"
 	KindForumMentions        = "forum_mentions"
+	KindContentReview        = "content_review"
 )
 
 // KindDefinition describes one preference kind.
@@ -35,6 +36,7 @@ var KindDefinitions = []KindDefinition{
 	{Key: KindSavedProgramSchedule, Group: "personal", Label: "已儲存的簡章校系開放／截止報名", Default: false},
 	{Key: KindWillingness, Group: "personal", Label: "交叉查榜填寫、錄取通知", Default: true},
 	{Key: KindSupport, Group: "personal", Label: "客服回覆", Default: true},
+	{Key: KindContentReview, Group: "personal", Label: "文章與備審的審核結果", Default: true},
 	{Key: KindPortfolioViews, Group: "interaction", Label: "你的交換／公開備審達到 100、500 及 1000 次瀏覽", Default: false},
 	{Key: KindPortfolioLikes, Group: "interaction", Label: "有人按讚你的交換／公開備審", Default: false},
 	{Key: KindExperienceViews, Group: "interaction", Label: "你的文章達到 100、500 及 1000 次瀏覽", Default: false},

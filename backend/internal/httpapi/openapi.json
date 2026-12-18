@@ -11526,6 +11526,65 @@
         }
       }
     },
+    "/api/v1/admin/verification/requests/{requestID}/documents/{documentID}/content": {
+      "get": {
+        "operationId": "get_api_v1_admin_verification_requests_requestID_documents_documentID_content",
+        "summary": "Get admin verification requests requestID documents documentID content",
+        "tags": [
+          "admin-verification"
+        ],
+        "parameters": [
+          {
+            "name": "requestID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "documentID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "adminMFA": []
+          },
+          {
+            "bearer": [],
+            "adminMFA": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/verification/requests/{requestID}/documents/{documentID}/download": {
       "get": {
         "operationId": "get_api_v1_admin_verification_requests_requestID_documents_documentID_download",
