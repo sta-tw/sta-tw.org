@@ -101,14 +101,13 @@ func (r *PostgresRepository) CreateTicketWithAttachments(ctx context.Context, ac
 	return TicketDetail{Ticket: ticket, Messages: []Message{message}}, nil
 }
 
-func (r *PostgresRepository) ListTickets(ctx context.Context, accountID *uuid.UUID, status string, limit, offset int) ([]Ticket, error) {
+func (r *PostgresRepository) ListTickets(ctx context.Context, accountID *uuid.UUID, filter TicketFilter, limit, offset int) ([]Ticket, error) {
 	if limit < 1 || limit > 100 {
 		limit = 50
 	}
 	if offset < 0 {
 		offset = 0
 	}
-	status = strings.TrimSpace(status)
 	rows, err := r.pool.Query(ctx, `
 		SELECT t.id::text, t.ticket_number, t.category, t.subject, t.status,
 		       t.assigned_to, t.discord_sync_status, t.created_at, t.updated_at, t.closed_at,
@@ -117,9 +116,11 @@ func (r *PostgresRepository) ListTickets(ctx context.Context, accountID *uuid.UU
 		LEFT JOIN accounts a ON a.id = t.account_id
 		WHERE ($1::uuid IS NULL OR t.account_id = $1)
 		  AND ($2 = '' OR t.status = $2)
-		ORDER BY t.latest_message_at DESC, t.created_at DESC
-		LIMIT $3 OFFSET $4
-	`, accountID, status, limit, offset)
+		  AND ($3 = '' OR t.category = $3)
+		  AND ($4::uuid IS NULL OR t.assigned_to = $4)
+		ORDER BY t.latest_message_at DESC, t.created_at DESC, t.id DESC
+		LIMIT $5 OFFSET $6
+	`, accountID, strings.TrimSpace(filter.Status), filter.Category, filter.AssignedTo, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list support tickets: %w", err)
 	}

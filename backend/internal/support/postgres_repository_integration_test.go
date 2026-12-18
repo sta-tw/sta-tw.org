@@ -65,3 +65,63 @@ func TestCreateTicketAndAdminReplyDriveOutbox(t *testing.T) {
 		t.Fatalf("ticket messages after admin reply = %d, want 2", len(got.Messages))
 	}
 }
+
+func TestListTicketsCombinesAdminFilters(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := context.Background()
+	cipher, err := auth.NewFieldCipher(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := NewPostgresRepository(pool, cipher, make([]byte, 32), "support@sta.local", "https://sta.local")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	user := dbtest.InsertAccount(t, ctx, pool, "")
+	admin := dbtest.InsertAdmin(t, ctx, pool)
+	emailCiphertext, err := cipher.Seal("requester@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE accounts SET email_ciphertext = $2 WHERE id = $1", user, emailCiphertext); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, fixture := range []struct {
+		subject, category, status string
+		assigned                  bool
+	}{
+		{"matching", "technical", "open", true},
+		{"other category", "account", "open", true},
+		{"other status", "technical", "waiting_staff", true},
+		{"unassigned", "technical", "open", false},
+	} {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO support_tickets (account_id, subject, category, status, assigned_to)
+			VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN $6::uuid END)
+		`, user, fixture.subject, fixture.category, fixture.status, fixture.assigned, admin); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tickets, err := repo.ListTickets(ctx, nil, TicketFilter{Status: "open", Category: "technical", AssignedTo: &admin}, 50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tickets) != 1 || tickets[0].Subject != "matching" {
+		t.Fatalf("expected matching ticket, got %+v", tickets)
+	}
+	tickets, err = repo.ListTickets(ctx, &user, TicketFilter{Status: "open"}, 50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tickets) != 3 {
+		t.Fatalf("expected 3 open tickets for requester, got %d", len(tickets))
+	}
+	for _, ticket := range tickets {
+		if ticket.AssignedTo != nil {
+			t.Fatal("requester list disclosed ticket assignee")
+		}
+	}
+}
