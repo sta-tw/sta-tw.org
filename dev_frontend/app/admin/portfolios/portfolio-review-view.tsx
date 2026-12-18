@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, ExternalLink, Eye, FileText, Loader2, RefreshCw, X } from "lucide-react";
+import { Check, ExternalLink, FileText, Loader2, RefreshCw, X } from "lucide-react";
 import Button from "../../components/button";
 import Field from "../../components/field";
 import { Textarea } from "../../components/input";
@@ -10,7 +10,7 @@ import { StatusBadge, type BadgeTone } from "../../components/status";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/tabs";
 import { adminListPortfolios, reviewPortfolio } from "../../lib/api/admin";
 import {
-    getPortfolioItemDownload,
+    portfolioItemPreviewUrl,
     portfolioLabel,
     type Portfolio,
     type PortfolioItem,
@@ -57,7 +57,8 @@ const statusTone: Record<PortfolioReviewStatus, BadgeTone> = {
 const visibilityLabel: Record<Portfolio["visibility"], string> = {
     private: "私人",
     exchange: "交換備審",
-    public: "公開備審"
+    public: "公開備審",
+    public_exchange: "公開並參與交換"
 };
 
 interface ReviewTarget {
@@ -310,34 +311,6 @@ function PortfolioRow({
 }
 
 function PortfolioItemRow({ item }: { item: PortfolioItem }) {
-    const [pending, setPending] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
-
-    async function view() {
-        if (pending) return;
-        setPending(true);
-        setError(null);
-        setFallbackUrl(null);
-        // Open the tab during the click so popup blockers allow it, then
-        // point it at the short-lived signed URL once it arrives.
-        const tab = window.open("", "_blank");
-        try {
-            const { url } = await getPortfolioItemDownload(item.id);
-            if (tab) {
-                tab.opener = null;
-                tab.location.href = url;
-            } else {
-                setFallbackUrl(url);
-            }
-        } catch (cause) {
-            tab?.close();
-            setError(describeError(cause));
-        } finally {
-            setPending(false);
-        }
-    }
-
     return (
         <li className="rounded-[var(--radius-control)] bg-ink/[0.03] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -354,42 +327,18 @@ function PortfolioItemRow({ item }: { item: PortfolioItem }) {
                         </p>
                     </div>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {fallbackUrl ? (
-                        <a
-                            href={fallbackUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            referrerPolicy="no-referrer"
-                            className="inline-flex h-10 items-center gap-1.5 px-2 font-sans text-sm text-ink underline underline-offset-4"
-                        >
-                            <ExternalLink aria-hidden className="size-4" />
-                            開啟檔案
-                        </a>
-                    ) : null}
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="gap-2"
-                        disabled={pending}
-                        aria-label={`檢視 ${item.name}`}
-                        onClick={() => void view()}
+                <Button asChild variant="secondary" size="sm" className="gap-2">
+                    <a
+                        href={portfolioItemPreviewUrl(item.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`在新分頁預覽 ${item.name}`}
                     >
-                        {pending ? (
-                            <Loader2 aria-hidden className="size-4 animate-spin" />
-                        ) : (
-                            <Eye aria-hidden className="size-4" />
-                        )}
-                        檢視
-                    </Button>
-                </div>
+                        <ExternalLink aria-hidden className="size-4" />
+                        在新分頁預覽
+                    </a>
+                </Button>
             </div>
-            {error ? (
-                <div className="mt-2">
-                    <ErrorText>{error}</ErrorText>
-                </div>
-            ) : null}
         </li>
     );
 }
