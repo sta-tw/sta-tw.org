@@ -1957,6 +1957,17 @@
           }
         }
       },
+      "MentionSuggestion": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          }
+        }
+      },
       "ExperienceThumbnail": {
         "type": "object",
         "required": [
@@ -16136,6 +16147,66 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/forum/mention-suggestions": {
+      "get": {
+        "operationId": "get_api_v1_forum_mention_suggestions",
+        "summary": "Suggest active, non-private forum accounts that can be mentioned",
+        "tags": [
+          "forum"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "username prefix; empty returns the first eight eligible accounts"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MentionSuggestion"
+                      }
+                    }
+                  }
                 }
               }
             }

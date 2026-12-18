@@ -28,7 +28,7 @@ STA API ── PostgreSQL（canonical record）
 
 驗證 token 只以 hash 保存，明文只存在驗證信中；信件本身不放准考證或其他敏感資料。
 
-這裡的 `edu.tw` 判定只用於「建立 STA 帳號與寄送註冊驗證信」。它不套用到客服聯絡信箱、`STA_SUPPORT_EMAIL`、一般 Email 通知、Discord 通知或其他收件者。客服 API 要求的是帳號已完成 Email 驗證，這是驗證狀態檢查，不是再次判定信箱網域。
+這裡的 `edu.tw` 判定只用於「建立 STA 帳號與寄送註冊驗證信」。它不套用到客服聯絡信箱、`STA_SUPPORT_EMAIL`、一般 Email 通知、Discord 通知或其他收件者。一般使用者的客服 API 要求帳號已完成 Email 驗證；管理後台 API 則依管理員權限與 MFA 驗證，不受帳號 Email 驗證狀態影響。
 
 ### 特殊學生或非 `edu.tw` 使用者（帳號註冊例外）
 
@@ -180,6 +180,8 @@ PATCH /api/v1/admin/support/tickets/{ticketID}
 POST  /api/v1/admin/support/tickets/{ticketID}/messages
 POST  /api/v1/admin/support/tickets/{ticketID}/close
 ```
+
+管理員清單接受 `status`、`category` 與 `assigned_to`（負責管理員 UUID），各條件可合併使用。可用 `limit` 與 `offset` 分頁。
 
 ### Discord webhook
 
