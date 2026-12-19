@@ -29,7 +29,6 @@ type userSummary struct {
 	SchoolIdentityVerified bool       `json:"school_identity_verified"`
 	IdentityType           *string    `json:"identity_type"`
 	AccountStatus          string     `json:"account_status"`
-	EmailVerified          bool       `json:"email_verified"`
 	IsAdmin                bool       `json:"is_admin"`
 	IsAdmissionsModerator  bool       `json:"is_admissions_moderator"`
 	LastLoginAt            *time.Time `json:"last_login_at"`
@@ -155,7 +154,6 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 		whereSQL = "WHERE " + strings.Join(where, " AND ")
 	}
 	sql := `SELECT a.id::text, a.username, a.identity_status, a.school_identity_verified, a.identity_type, a.account_status,
-	               a.email_verified_at IS NOT NULL,
 	               EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = a.id AND ar.role = 'admin'),
 	               EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = a.id AND ar.role = 'admissions_moderator'),
 	               a.last_login_at, a.suspended_at, COALESCE(a.suspension_reason, ''), a.created_at
@@ -174,7 +172,7 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var u userSummary
 		if err := rows.Scan(&u.ID, &u.Username, &u.IdentityStatus, &u.SchoolIdentityVerified, &u.IdentityType, &u.AccountStatus,
-			&u.EmailVerified, &u.IsAdmin, &u.IsAdmissionsModerator, &u.LastLoginAt, &u.SuspendedAt, &u.SuspensionReason, &u.CreatedAt); err != nil {
+			&u.IsAdmin, &u.IsAdmissionsModerator, &u.LastLoginAt, &u.SuspendedAt, &u.SuspensionReason, &u.CreatedAt); err != nil {
 			writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 			return
 		}
@@ -206,7 +204,6 @@ func (h *Handler) getUser(w http.ResponseWriter, r *http.Request) {
 	var linksJSON []byte
 	err = h.pool.QueryRow(r.Context(), `
 		SELECT a.id::text, a.username, a.identity_status, a.school_identity_verified, a.identity_type, a.account_status,
-		       a.email_verified_at IS NOT NULL,
 		       EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = a.id AND ar.role = 'admin'),
 		       EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = a.id AND ar.role = 'admissions_moderator'),
 		       a.last_login_at, a.suspended_at, COALESCE(a.suspension_reason, ''), a.created_at,
@@ -219,7 +216,7 @@ func (h *Handler) getUser(w http.ResponseWriter, r *http.Request) {
 		LEFT JOIN accounts sb ON sb.id = a.suspended_by
 	LEFT JOIN account_profiles p ON p.account_id = a.id
 		WHERE a.id = $1`, accountID).Scan(
-		&d.ID, &d.Username, &d.IdentityStatus, &d.SchoolIdentityVerified, &d.IdentityType, &d.AccountStatus, &d.EmailVerified, &d.IsAdmin, &d.IsAdmissionsModerator,
+		&d.ID, &d.Username, &d.IdentityStatus, &d.SchoolIdentityVerified, &d.IdentityType, &d.AccountStatus, &d.IsAdmin, &d.IsAdmissionsModerator,
 		&d.LastLoginAt, &d.SuspendedAt, &d.SuspensionReason, &d.CreatedAt,
 		&d.SuspendedBy, &d.ActiveSessions, &d.Applications, &d.Experiences,
 		&d.DisplayName, &d.Bio, &linksJSON)
@@ -531,40 +528,6 @@ func (h *Handler) resendActivation(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.pool.Exec(r.Context(), `
 		INSERT INTO audit_log (actor_account_id, action, entity_type, entity_key, reason)
 		VALUES ($1, 'account.activation_resent', 'account', $2, '-')`, session.Session.Account.ID, accountID.String()); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "sent", "expires_at": expiresAt})
-}
-
-// resendEmailVerification re-sends the contact-email verification link for
-// an active account whose email_verified_at is still null — separate from
-// resendActivation, which is for the pre-activation school-email link.
-func (h *Handler) resendEmailVerification(w http.ResponseWriter, r *http.Request) {
-	session, ok := h.requireAdminMutation(w, r)
-	if !ok {
-		return
-	}
-	accountID, err := uuid.Parse(r.PathValue("accountID"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_account_id", "account id is invalid")
-		return
-	}
-	expiresAt, err := h.auth.IssueEmailVerification(r.Context(), accountID)
-	if err != nil {
-		switch {
-		case errors.Is(err, auth.ErrRateLimited):
-			writeError(w, http.StatusTooManyRequests, "rate_limited", "too many verification emails sent recently")
-		case errors.Is(err, auth.ErrNotConfigured):
-			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "email verification is not configured")
-		default:
-			writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
-		}
-		return
-	}
-	if _, err := h.pool.Exec(r.Context(), `
-		INSERT INTO audit_log (actor_account_id, action, entity_type, entity_key, reason)
-		VALUES ($1, 'account.email_verification_resent', 'account', $2, '-')`, session.Session.Account.ID, accountID.String()); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 		return
 	}

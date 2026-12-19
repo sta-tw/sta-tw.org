@@ -108,8 +108,6 @@ STA_TEST_DATABASE_URL='postgres://sta:sta@localhost:5432/sta_test?sslmode=disabl
 - `POST /api/v1/auth/login`
 - `GET /api/v1/auth/me`
 - `POST /api/v1/auth/logout`
-- `POST /api/v1/auth/email-verification/resend`
-- `POST /api/v1/auth/email-verification/confirm`（可用 Email token，不要求先登入；若帶既有 session，Cookie request 仍需 CSRF）
 - `GET /api/v1/auth/admin-mfa/status`
 - `POST /api/v1/auth/admin-mfa/setup`
 - `POST /api/v1/auth/admin-mfa/enable`

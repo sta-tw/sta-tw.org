@@ -40,9 +40,6 @@ func main() {
 		"account-approved": email.ApprovedAccountActivationEmail(email.AccountActivationEmailData{
 			LogoURL: logoURL, SetURL: base + "/reset-password?token=preview-token",
 		}),
-		"email-verification": email.EmailVerificationEmail(email.EmailVerificationEmailData{
-			LogoURL: logoURL, VerifyURL: base + "/verify-email?token=preview-token",
-		}),
 		"notification": email.NotificationEmail(
 			logoURL,
 			"交叉查榜結果已公布",

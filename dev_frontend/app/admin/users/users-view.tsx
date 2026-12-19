@@ -15,7 +15,6 @@ import {
     getUser,
     reinstateUser,
     resendActivation,
-    resendEmailVerification,
     resetUserPassword,
     setAdmissionsModerator,
     suspendUser,
@@ -242,9 +241,9 @@ export default function UsersView() {
                         <AdminTable minWidth={720}>
                             <tr>
                                 <Th>使用者名稱</Th>
-                                <Th>驗證狀態／身份類別</Th>
+                                <Th>驗證狀態</Th>
+                                <Th>身份類別</Th>
                                 <Th>帳號狀態</Th>
-                                <Th>信箱驗證</Th>
                                 <Th>最後登入</Th>
                                 <Th>建立時間</Th>
                                 <Th>操作</Th>
@@ -255,7 +254,10 @@ export default function UsersView() {
                                         <UserName user={user} />
                                     </Td>
                                     <Td>
-                                        <IdentityBadges user={user} />
+                                        <VerificationBadge user={user} />
+                                    </Td>
+                                    <Td>
+                                        <IdentityTypeBadges user={user} />
                                     </Td>
                                     <Td>
                                         <Badge
@@ -264,9 +266,6 @@ export default function UsersView() {
                                         >
                                             {statusLabel[user.account_status]}
                                         </Badge>
-                                    </Td>
-                                    <Td className="whitespace-nowrap text-copy-muted">
-                                        {user.email_verified ? "已驗證" : "未驗證"}
                                     </Td>
                                     <Td className="text-copy-muted">
                                         {formatDate(user.last_login_at)}
@@ -300,8 +299,7 @@ export default function UsersView() {
                                                 <UserName user={user} />
                                             </p>
                                             <p className="mt-1 font-sans text-sm text-copy-muted">
-                                                信箱{user.email_verified ? "已驗證" : "未驗證"}
-                                                ・最後登入 {formatDate(user.last_login_at)}
+                                                最後登入 {formatDate(user.last_login_at)}
                                             </p>
                                             <p className="font-sans text-sm text-copy-muted">
                                                 建立於 {formatDate(user.created_at)}
@@ -315,7 +313,10 @@ export default function UsersView() {
                                         </Badge>
                                     </div>
                                     <div className="flex items-end justify-between gap-3">
-                                        <IdentityBadges user={user} />
+                                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                            <VerificationBadge user={user} />
+                                            <IdentityTypeBadges user={user} />
+                                        </div>
                                         <Button
                                             type="button"
                                             variant="secondary"
@@ -375,16 +376,27 @@ function UserName({ user }: { user: AdminUser }) {
     );
 }
 
-function IdentityBadges({ user }: { user: AdminUser }) {
+function VerificationBadge({ user }: { user: AdminUser }) {
+    return (
+        <Badge
+            tone={user.school_identity_verified ? "positive" : "warning"}
+            className="whitespace-nowrap"
+        >
+            {
+                schoolIdentityVerificationLabels[
+                    user.school_identity_verified ? "verified" : "unverified"
+                ]
+            }
+        </Badge>
+    );
+}
+
+function IdentityTypeBadges({ user }: { user: AdminUser }) {
+    if (!user.identity_type && !user.is_admissions_moderator && !user.is_admin) {
+        return <span className="text-copy-muted">—</span>;
+    }
     return (
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Badge tone={user.school_identity_verified ? "positive" : "warning"}>
-                {
-                    schoolIdentityVerificationLabels[
-                        user.school_identity_verified ? "verified" : "unverified"
-                    ]
-                }
-            </Badge>
             {user.identity_type ? <Badge>{identityTypeLabels[user.identity_type]}</Badge> : null}
             {user.is_admissions_moderator ? <Badge>版主</Badge> : null}
             {user.is_admin ? <Badge>管理員</Badge> : null}
@@ -412,7 +424,6 @@ function UserActionDialog({
         | "revoke-admissions"
         | "reset-password"
         | "resend-activation"
-        | "resend-verification"
         | null
     >(null);
     const [error, setError] = useState<string | null>(null);
@@ -530,7 +541,6 @@ function UserActionDialog({
             | "revoke-admissions"
             | "reset-password"
             | "resend-activation"
-            | "resend-verification"
     ) {
         if (!user) return;
         if (action === "suspend" && reason.trim().length === 0) {
@@ -565,9 +575,6 @@ function UserActionDialog({
             } else if (action === "resend-activation") {
                 await resendActivation(user.id, mfaCode || undefined);
                 setNotice("已重寄啟用信到目前登記的學校信箱。");
-            } else if (action === "resend-verification") {
-                await resendEmailVerification(user.id, mfaCode || undefined);
-                setNotice("已重寄驗證信。");
             } else {
                 const grant = action === "grant-admissions";
                 await setAdmissionsModerator(user.id, grant, reason.trim(), mfaCode || undefined);
@@ -784,18 +791,6 @@ function UserActionDialog({
                                     {pending === "resend-activation"
                                         ? "處理中…"
                                         : "重寄啟用信到學校信箱"}
-                                </Button>
-                            ) : !detail.email_verified ? (
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => void run("resend-verification")}
-                                    disabled={pending !== null}
-                                >
-                                    {pending === "resend-verification"
-                                        ? "處理中…"
-                                        : "重寄信箱驗證信"}
                                 </Button>
                             ) : null}
                         </div>

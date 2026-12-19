@@ -38,8 +38,6 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/login", h.login)
 	mux.HandleFunc("GET /api/v1/auth/me", h.me)
 	mux.HandleFunc("POST /api/v1/auth/logout", h.logout)
-	mux.HandleFunc("POST /api/v1/auth/email-verification/resend", h.resendEmailVerification)
-	mux.HandleFunc("POST /api/v1/auth/email-verification/confirm", h.confirmEmailVerification)
 	mux.HandleFunc("POST /api/v1/auth/password-reset/request", h.requestPasswordReset)
 	mux.HandleFunc("POST /api/v1/auth/password-reset/confirm", h.confirmPasswordReset)
 	mux.HandleFunc("POST /api/v1/auth/password/change", h.changePassword)
@@ -76,48 +74,6 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 	// password-set link to the school address, which is what activates it
 	// (see auth.Service.Register). There's nothing further to confirm here.
 	writeAuthJSON(w, http.StatusCreated, map[string]any{"account": account})
-}
-
-func (h *Handler) resendEmailVerification(w http.ResponseWriter, r *http.Request) {
-	session, err := h.service.Authenticate(r.Context(), r)
-	if err != nil {
-		writeAuthError(w, http.StatusUnauthorized, "unauthorized", "authentication is required")
-		return
-	}
-	if err := h.service.AuthorizeMutation(r, session); err != nil {
-		writeAuthError(w, http.StatusForbidden, "csrf_required", "request verification failed")
-		return
-	}
-	expiresAt, err := h.service.IssueEmailVerification(r.Context(), session.Session.Account.ID)
-	if err != nil {
-		h.writeServiceError(w, err)
-		return
-	}
-	writeAuthJSON(w, http.StatusAccepted, map[string]any{"email_verification_queued": true, "expires_at": expiresAt})
-}
-
-func (h *Handler) confirmEmailVerification(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Token string `json:"token"`
-	}
-	if err := decodeJSON(r, &input); err != nil {
-		writeAuthError(w, http.StatusBadRequest, "invalid_request", "verification token is invalid")
-		return
-	}
-	if session, authErr := h.service.Authenticate(r.Context(), r); authErr == nil {
-		if err := h.service.AuthorizeMutation(r, session); err != nil {
-			writeAuthError(w, http.StatusForbidden, "csrf_required", "request verification failed")
-			return
-		}
-		if err := h.service.ConfirmEmailVerification(r.Context(), session.Session.Account.ID, input.Token); err != nil {
-			h.writeServiceError(w, err)
-			return
-		}
-	} else if err := h.service.ConfirmEmailVerificationToken(r.Context(), input.Token); err != nil {
-		h.writeServiceError(w, err)
-		return
-	}
-	writeAuthJSON(w, http.StatusNoContent, nil)
 }
 
 func (h *Handler) requestPasswordReset(w http.ResponseWriter, r *http.Request) {

@@ -19,7 +19,6 @@ type Account struct {
 	Username       string    `json:"username"`
 	IdentityStatus string    `json:"identity_status"`
 	AccountStatus  string    `json:"account_status"`
-	EmailVerified  bool      `json:"email_verified"`
 }
 
 type Session struct {
@@ -79,13 +78,17 @@ type CalendarGrantStore interface {
 	DeleteCalendarGrant(ctx context.Context, accountID uuid.UUID, provider string) error
 }
 
-type EmailVerificationStore interface {
-	CreateEmailVerificationChallenge(context.Context, uuid.UUID, []byte, time.Time) error
-	ConsumeEmailVerificationChallenge(context.Context, uuid.UUID, []byte, time.Time) error
+// ExistingAccount identifies the account that already holds an email address.
+type ExistingAccount struct {
+	ID            uuid.UUID
+	Username      string
+	AccountStatus string
 }
 
-type EmailVerificationTokenStore interface {
-	ConsumeEmailVerificationToken(context.Context, []byte, time.Time) error
+// AccountEmailLookupStore finds the account holding an email address,
+// whatever its status.
+type AccountEmailLookupStore interface {
+	LookupAccountByEmailHashes(ctx context.Context, emailLookupHashes [][]byte) (ExistingAccount, error)
 }
 
 type EmailVerificationNotifier interface {

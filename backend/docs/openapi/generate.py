@@ -61,11 +61,10 @@ SCHEMAS: dict[str, dict] = {
         )},
     },
     "Account": {
-        "type": "object", "required": ["id", "username", "identity_status", "account_status", "email_verified"],
+        "type": "object", "required": ["id", "username", "identity_status", "account_status"],
         "properties": {"id": UUID, "username": STR,
                        "identity_status": {"type": "string", "enum": ["temporary", "student", "senior"]},
-                       "account_status": {"type": "string", "enum": ["active", "suspended", "deleted"]},
-                       "email_verified": BOOL},
+                       "account_status": {"type": "string", "enum": ["active", "suspended", "deleted"]}},
     },
     "SessionSummary": S(id=UUID, created_at=DT, last_seen_at=DT, expires_at=DT,
                         current={"type": "boolean", "description": "the session making the request"}),
@@ -116,9 +115,9 @@ SCHEMAS: dict[str, dict] = {
                                "display_name": STR, "bio": STR, "links": ARR(REF("ProfileLink")),
                                "has_avatar": BOOL, "avatar_updated_at": DT, "updated_at": DT}},
     "AdminUser": {"type": "object",
-                  "required": ["id", "username", "identity_status", "account_status", "email_verified", "is_admin", "created_at"],
+                  "required": ["id", "username", "identity_status", "account_status", "is_admin", "created_at"],
                   "properties": {"id": UUID, "username": STR, "identity_status": STR, "account_status": STR,
-                                 "email_verified": BOOL, "is_admin": BOOL, "last_login_at": DT,
+                                 "is_admin": BOOL, "last_login_at": DT,
                                  "suspended_at": DT, "suspension_reason": STR, "created_at": DT}},
     "SitePolicyDocument": S(value=STR, updated_at=DT),
     "SitePolicyDocuments": S(terms=REF("SitePolicyDocument"), privacy=REF("SitePolicyDocument")),
@@ -442,9 +441,6 @@ ROUTES: dict[tuple[str, str], dict] = {
     ("post", "/api/v1/auth/password/change"): {
         "summary": "Change password for the logged-in account (revokes other sessions)",
         "request": S(current_password=STR, new_password={"type": "string", "minLength": 12}), "status": "204"},
-    ("post", "/api/v1/auth/email-verification/confirm"): {"request": S(token=STR), "status": "204"},
-    ("post", "/api/v1/auth/email-verification/resend"): {"response": S(email_verification_queued=BOOL, expires_at=DT),
-                                                         "status": "202"},
     ("get", "/api/v1/auth/admin-mfa/status"): {"response": S(enabled=BOOL, required=BOOL)},
     ("post", "/api/v1/auth/admin-mfa/setup"): {
         "summary": "Begin TOTP enrolment; returns the shared secret + otpauth URL",
@@ -897,7 +893,6 @@ ROUTES: dict[tuple[str, str], dict] = {
 _PUBLIC_AUTH = {
     "/api/v1/auth/register", "/api/v1/auth/login",
     "/api/v1/auth/password-reset/request", "/api/v1/auth/password-reset/confirm",
-    "/api/v1/auth/email-verification/confirm",
     "/api/v1/auth/oauth/{provider}/start", "/api/v1/auth/oauth/{provider}/callback",
     "/api/v1/admissions/display-latest-year",
 }

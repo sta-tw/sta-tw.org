@@ -30,9 +30,12 @@ type Application struct {
 	Status                Status     `json:"status"`
 	CreatedAccountID      *uuid.UUID `json:"created_account_id,omitempty"`
 	ActivationEmailQueued bool       `json:"-"`
-	DiscordThreadID       string     `json:"-"`
-	TelegramChatID        *int64     `json:"-"`
-	TelegramMessageID     *int64     `json:"-"`
+	// ExistingUsername is set when approval reused an account that already
+	// held the applicant's email instead of creating one.
+	ExistingUsername  string `json:"-"`
+	DiscordThreadID   string `json:"-"`
+	TelegramChatID    *int64 `json:"-"`
+	TelegramMessageID *int64 `json:"-"`
 	// TelegramHeaderText is the static part of the Telegram card (寄件人/
 	// 內容/附件 etc.), rendered once at creation. An edit rebuilds the full
 	// card as this plus the running transcript, instead of re-deriving

@@ -5,7 +5,6 @@ export interface Account {
     username: string;
     identity_status: IdentityStatus;
     account_status: "pending_verification" | "active" | "suspended" | "deleted";
-    email_verified: boolean;
 }
 
 /** Thrown by apiFetch for any non-2xx response; `code` is the stable

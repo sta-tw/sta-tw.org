@@ -122,7 +122,7 @@ func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listTickets(w http.ResponseWriter, r *http.Request) {
-	session, ok := h.requireVerified(w, r)
+	session, ok := h.requireAuthenticated(w, r)
 	if !ok {
 		return
 	}
@@ -145,7 +145,7 @@ func (h *Handler) listTickets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getTicket(w http.ResponseWriter, r *http.Request) {
-	session, ok := h.requireVerified(w, r)
+	session, ok := h.requireAuthenticated(w, r)
 	if !ok {
 		return
 	}
@@ -390,7 +390,7 @@ func (h *Handler) closeAdminTicket(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) downloadUserAttachment(w http.ResponseWriter, r *http.Request) {
-	session, ok := h.requireVerified(w, r)
+	session, ok := h.requireAuthenticated(w, r)
 	if !ok {
 		return
 	}
@@ -600,18 +600,6 @@ func (h *Handler) emailWebhook(w http.ResponseWriter, r *http.Request) {
 	writeSupportJSON(w, http.StatusOK, map[string]any{"data": message})
 }
 
-func (h *Handler) requireVerified(w http.ResponseWriter, r *http.Request) (auth.RequestSession, bool) {
-	session, ok := h.requireAuthenticated(w, r)
-	if !ok {
-		return auth.RequestSession{}, false
-	}
-	if !session.Session.Account.EmailVerified {
-		writeSupportError(w, http.StatusForbidden, "email_verification_required", "email verification is required")
-		return auth.RequestSession{}, false
-	}
-	return session, true
-}
-
 func (h *Handler) requireAuthenticated(w http.ResponseWriter, r *http.Request) (auth.RequestSession, bool) {
 	session, err := h.authService.Authenticate(r.Context(), r)
 	if err != nil {
@@ -630,7 +618,7 @@ func (h *Handler) requireAuthenticated(w http.ResponseWriter, r *http.Request) (
 }
 
 func (h *Handler) requireVerifiedMutation(w http.ResponseWriter, r *http.Request) (auth.RequestSession, bool) {
-	session, ok := h.requireVerified(w, r)
+	session, ok := h.requireAuthenticated(w, r)
 	if !ok {
 		return auth.RequestSession{}, false
 	}
