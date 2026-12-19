@@ -24,6 +24,10 @@ var (
 	ErrReviewNotificationFailed  = errors.New("account application reviewer notification failed")
 	ErrApplicantEmailUnavailable = errors.New("account application email sender is unavailable")
 	ErrApplicantEmailFailed      = errors.New("account application receipt email failed")
+	// ErrApplicantEmailInUse means the applicant's email already belongs to
+	// an account that is not active (suspended, deleted or awaiting
+	// activation), so approval cannot create or reuse an account for it.
+	ErrApplicantEmailInUse = errors.New("account application email belongs to an inactive account")
 )
 
 type Repository interface {
@@ -227,13 +231,25 @@ func (s *Service) createPending(ctx context.Context, username, applicantEmail, n
 	// Send the applicant's receipt as soon as the application has been saved.
 	// Discord forum delivery is a separate notification and must not delay this
 	// email or prevent it from being sent when Discord is temporarily unavailable.
-	receipt := "我們已收到你的 STA 無學校信箱帳號申請（" + app.RequestedUsername + "），接下來會由工作人員人工審核。若需補充資料，直接回覆這封信即可，回覆會接回原申請；審核通過後，系統會再寄送設定密碼的帳號啟用信。"
+	// The web form answers the same way whether or not the address is already
+	// registered, so it cannot be used to probe for accounts. Only the inbox
+	// owner (this receipt) and the reviewers (the Discord post) learn it.
+	existing, existingErr := s.authService.AccountByEmail(ctx, applicantEmail)
+	if existingErr != nil && !errors.Is(existingErr, auth.ErrNotFound) {
+		s.logger.Warn("failed to check existing account for account application", "application_id", app.ID, "error", existingErr)
+	}
+	hasExisting := existingErr == nil
+	receiptParagraphs := []string{
+		"我們已收到你的 STA 無學校信箱帳號申請（" + app.RequestedUsername + "），接下來會由工作人員人工審核。",
+		"若需補充資料，直接回覆這封信即可，回覆會接回原申請；審核通過後，系統會再寄送設定密碼的帳號啟用信。",
+	}
+	if hasExisting {
+		receiptParagraphs = append(receiptParagraphs, "這個信箱已經有 STA 帳號。如果只是先前的啟用連結過期或忘記密碼，可以直接到登入頁使用「忘記密碼」重新設定，不必等候審核。")
+	}
+	receipt := strings.Join(receiptParagraphs, "")
 	if err := s.mailer.Send(ctx, email.Message{
 		To: applicantEmail, Subject: "STA 帳號申請已收到｜" + app.RequestedUsername,
-		Text: receipt, HTML: email.InfoEmail("帳號申請已收到", []string{
-			"我們已收到你的 STA 無學校信箱帳號申請（" + app.RequestedUsername + "），接下來會由工作人員人工審核。",
-			"若需補充資料，直接回覆這封信即可，回覆會接回原申請；審核通過後，系統會再寄送設定密碼的帳號啟用信。",
-		}), MessageID: s.messageIDFor(app.ID),
+		Text: receipt, HTML: email.InfoEmail("帳號申請已收到", receiptParagraphs), MessageID: s.messageIDFor(app.ID),
 	}); err != nil {
 		s.logger.Error("failed to send account application receipt email", "application_id", app.ID, "error", err)
 		return app, fmt.Errorf("%w: %v", ErrApplicantEmailFailed, err)
@@ -244,6 +260,9 @@ func (s *Service) createPending(ctx context.Context, username, applicantEmail, n
 
 	if s.discordForum != nil && s.forumChannelID != "" {
 		body := fmt.Sprintf("申請編號：%s\n申請者信箱：%s\n希望帳號：%s\n\n申請說明：\n%s", app.ID, applicantEmail, app.RequestedUsername, note)
+		if hasExisting {
+			body = fmt.Sprintf("⚠️ 此信箱已有帳號 %s（狀態：%s）。通過審核不會另建帳號，會改寄設定密碼信到既有帳號。\n\n", existing.Username, existing.AccountStatus) + body
+		}
 		for _, link := range links {
 			body += "\n\n附件：" + link.Filename + "\n" + link.URL
 		}
@@ -428,6 +447,32 @@ func (s *Service) Approve(ctx context.Context, applicationID uuid.UUID, reviewer
 		return Application{}, fmt.Errorf("decrypt applicant email: %w", err)
 	}
 
+	// The applicant may already have an account under this email, e.g. an
+	// earlier approved application whose activation link expired. Creating a
+	// second one would only hit the unique email index, so send the existing
+	// active account a fresh password-set link instead. Its identity fields
+	// are left as they are.
+	existing, err := s.authService.AccountByEmail(ctx, applicantEmail)
+	switch {
+	case err == nil && existing.AccountStatus != "active":
+		return Application{}, ErrApplicantEmailInUse
+	case err == nil:
+		if err := s.repository.Decide(ctx, applicationID, StatusApproved, reviewerAccountID, &existing.ID); err != nil {
+			return Application{}, err
+		}
+		app.Status = StatusApproved
+		app.CreatedAccountID = &existing.ID
+		app.ExistingUsername = existing.Username
+		if err := s.authService.SendApprovedAccountActivation(ctx, existing.ID); err != nil {
+			s.logger.Error("failed to send password-set email to existing account after account-application approval", "application_id", applicationID, "error", err)
+		} else {
+			app.ActivationEmailQueued = true
+		}
+		return app, nil
+	case !errors.Is(err, auth.ErrNotFound):
+		return Application{}, err
+	}
+
 	username := app.RequestedUsername
 	var account auth.Account
 	for attempt := 0; attempt < 5; attempt++ {
@@ -545,7 +590,12 @@ func (s *Service) DecideByDiscord(ctx context.Context, threadID string, applicat
 		return Application{}, err
 	}
 	decisionText := "申請已通過審核。"
-	if action == "approve" && !decided.ActivationEmailQueued {
+	if action == "approve" && decided.ExistingUsername != "" {
+		decisionText = "申請已通過審核。此信箱已有帳號 " + decided.ExistingUsername + "，未另建新帳號，已改寄設定密碼信到該帳號。"
+		if !decided.ActivationEmailQueued {
+			decisionText = "申請已通過審核。此信箱已有帳號 " + decided.ExistingUsername + "，未另建新帳號，但設定密碼信暫時無法排入寄信佇列。"
+		}
+	} else if action == "approve" && !decided.ActivationEmailQueued {
 		decisionText = "申請已通過審核並建立帳號，但啟用信暫時無法排入寄信佇列。"
 	}
 	if action == "reject" {

@@ -257,35 +257,6 @@ func ApprovedAccountActivationEmail(data AccountActivationEmailData) string {
 	})
 }
 
-// EmailVerificationEmailData contains the link of the contact-email
-// verification email. LogoURL may be empty (text lockup fallback).
-type EmailVerificationEmailData struct {
-	LogoURL   string
-	VerifyURL string
-}
-
-// EmailVerificationEmail renders the "confirm your email" message sent when
-// a user asks to verify their contact address.
-func EmailVerificationEmail(data EmailVerificationEmailData) string {
-	return renderSecurityEmail(securityEmailData{
-		LogoURL:   data.LogoURL,
-		Title:     "確認你的 STA 聯絡信箱",
-		Preheader: "按下按鈕完成信箱驗證，連結將在 30 分鐘後失效。",
-		Eyebrow:   "信箱驗證",
-		Heading:   "確認你的信箱",
-		Paragraphs: []string{
-			"你正在為 S.T.A 帳號驗證這個聯絡信箱。",
-			"請在 30 分鐘內按下方按鈕完成驗證；驗證後，帳號通知與重要信件都會寄到這裡。",
-		},
-		ButtonLabel:  "完成驗證",
-		ButtonURL:    data.VerifyURL,
-		ValidityNote: "此連結將在 30 分鐘後失效",
-		InfoTitle:    "不是你本人？",
-		InfoBody:     "如果你沒有提出這個請求，可以直接忽略這封信，信箱不會被變更。",
-		FooterNote:   "這是系統自動寄出的帳號通知，請勿直接回覆。",
-	})
-}
-
 // NotificationEmail renders a site notification (查榜提醒、客服回覆、互動通知…)
 // in the same layout; linkURL is optional.
 func NotificationEmail(logoURL, heading, body, linkURL string) string {

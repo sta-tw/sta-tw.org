@@ -445,7 +445,11 @@ func (h *Handler) finishApplicationDecision(interactionApplicationID, token, thr
 	data := map[string]any{}
 	switch {
 	case err == nil && action == "approve":
-		if app.ActivationEmailQueued {
+		if app.ExistingUsername != "" && app.ActivationEmailQueued {
+			data["content"] = fmt.Sprintf("✅ 帳號申請已由 %s 通過審核。此信箱已有帳號 %s，未另建新帳號；設定密碼信已排入寄信佇列。", staffName, app.ExistingUsername)
+		} else if app.ExistingUsername != "" {
+			data["content"] = fmt.Sprintf("✅ 帳號申請已由 %s 通過審核。此信箱已有帳號 %s，未另建新帳號，但設定密碼信尚未排入寄信佇列，請查看寄信服務狀態。", staffName, app.ExistingUsername)
+		} else if app.ActivationEmailQueued {
 			data["content"] = fmt.Sprintf("✅ 帳號申請已由 %s 通過審核；啟用信已排入寄信佇列，寄送失敗時系統會自動重試。", staffName)
 		} else {
 			data["content"] = fmt.Sprintf("✅ 帳號申請已由 %s 通過並建立帳號，但啟用信尚未排入寄信佇列；系統已在審核流程中重試排程，請查看寄信服務狀態。", staffName)
@@ -457,6 +461,8 @@ func (h *Handler) finishApplicationDecision(interactionApplicationID, token, thr
 	case errors.Is(err, accountapplications.ErrAlreadyDecided):
 		data["content"] = "這份帳號申請已完成審核。"
 		data["components"] = []any{}
+	case errors.Is(err, accountapplications.ErrApplicantEmailInUse):
+		data["content"] = "此信箱已屬於一個停權、已刪除或尚未啟用的帳號，無法直接通過。請先到後台使用者管理處理該帳號。"
 	case errors.Is(err, accountapplications.ErrNotFound):
 		data["content"] = "找不到這份帳號申請，或按鈕不屬於目前討論串。"
 		data["components"] = []any{}

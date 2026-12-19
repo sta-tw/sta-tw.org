@@ -72,8 +72,7 @@
           "id",
           "username",
           "identity_status",
-          "account_status",
-          "email_verified"
+          "account_status"
         ],
         "properties": {
           "id": {
@@ -98,9 +97,6 @@
               "suspended",
               "deleted"
             ]
-          },
-          "email_verified": {
-            "type": "boolean"
           }
         }
       },
@@ -471,7 +467,6 @@
           "username",
           "identity_status",
           "account_status",
-          "email_verified",
           "is_admin",
           "created_at"
         ],
@@ -488,9 +483,6 @@
           },
           "account_status": {
             "type": "string"
-          },
-          "email_verified": {
-            "type": "boolean"
           },
           "is_admin": {
             "type": "boolean"
@@ -11023,67 +11015,6 @@
         }
       }
     },
-    "/api/v1/admin/users/{accountID}/resend-email-verification": {
-      "post": {
-        "operationId": "post_api_v1_admin_users_accountID_resend_email_verification",
-        "summary": "Create admin users accountID resend email verification",
-        "tags": [
-          "admin-users"
-        ],
-        "parameters": [
-          {
-            "name": "accountID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "security": [
-          {
-            "sessionCookie": [],
-            "adminMFA": [],
-            "csrf": []
-          },
-          {
-            "bearer": [],
-            "adminMFA": []
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/admin/users/{accountID}/reset-password": {
       "post": {
         "operationId": "post_api_v1_admin_users_accountID_reset_password",
@@ -13324,102 +13255,6 @@
                     },
                     "grant_seconds": {
                       "type": "integer"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/auth/email-verification/confirm": {
-      "post": {
-        "operationId": "post_api_v1_auth_email_verification_confirm",
-        "summary": "Create auth email verification confirm",
-        "tags": [
-          "auth"
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "token": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "4XX": {
-            "description": "Client error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/auth/email-verification/resend": {
-      "post": {
-        "operationId": "post_api_v1_auth_email_verification_resend",
-        "summary": "Create auth email verification resend",
-        "tags": [
-          "auth"
-        ],
-        "security": [
-          {
-            "sessionCookie": [],
-            "csrf": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "email_verification_queued": {
-                      "type": "boolean"
-                    },
-                    "expires_at": {
-                      "type": "string",
-                      "format": "date-time"
                     }
                   }
                 }

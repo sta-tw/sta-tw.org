@@ -38,7 +38,7 @@ func (s *PostgresStore) CreateOAuthAccount(ctx context.Context, data oauthAccoun
 	}
 	var a Account
 	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO accounts (username,email_ciphertext,email_lookup_hash,school_email_ciphertext,school_email_lookup_hash,password_hash,account_status,identity_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text,username,identity_status,account_status,email_verified_at IS NOT NULL`, data.Username, data.EmailCiphertext, data.EmailHash, data.SchoolCiphertext, data.SchoolHash, data.PasswordHash, status, identity).Scan(&id, &a.Username, &a.IdentityStatus, &a.AccountStatus, &a.EmailVerified)
+	err = tx.QueryRow(ctx, `INSERT INTO accounts (username,email_ciphertext,email_lookup_hash,school_email_ciphertext,school_email_lookup_hash,password_hash,account_status,identity_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text,username,identity_status,account_status`, data.Username, data.EmailCiphertext, data.EmailHash, data.SchoolCiphertext, data.SchoolHash, data.PasswordHash, status, identity).Scan(&id, &a.Username, &a.IdentityStatus, &a.AccountStatus)
 	if err != nil {
 		return Account{}, mapStoreError(err)
 	}

@@ -165,6 +165,8 @@ func (h *Handler) decision(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found", "application not found")
 		case errors.Is(err, ErrAlreadyDecided):
 			writeError(w, http.StatusConflict, "already_decided", "application was already decided")
+		case errors.Is(err, ErrApplicantEmailInUse):
+			writeError(w, http.StatusConflict, "email_in_use", "the applicant email belongs to an inactive account")
 		default:
 			writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 		}
