@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FileText, Plus, Trash2 } from "lucide-react";
+import { EyeOff, FileText, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Button from "../../../components/button";
 import Field, { FieldGroup } from "../../../components/field";
@@ -21,7 +21,6 @@ import { ErrorText, Resource } from "../../../components/status";
 import { listAdmissionPrograms } from "../../../lib/api/admissions";
 import {
     getMyPortfolio,
-    PORTFOLIO_FILE_ACCEPT,
     PORTFOLIO_FILE_MAX_BYTES,
     PORTFOLIO_ITEM_LIMIT,
     PORTFOLIO_ITEM_NAME_MAX_LENGTH,
@@ -34,9 +33,16 @@ import {
 import { useCurrentAccount } from "../../../lib/current-account";
 import { currentRocYear, formatBytes, formatDateTime, rocYearOptions } from "../../../lib/format";
 import { compressPortfolioPDF } from "../../../lib/portfolio-pdf";
+import {
+    imageToPdf,
+    isPdfFile,
+    isRedactableImage,
+    REDACTABLE_ACCEPT
+} from "../../../lib/portfolio-redaction";
 import { useAction, useResource } from "../../../lib/use-resource";
 import AccountPage from "../../account-page";
 import SubmitReviewDialog from "../submit-review-dialog";
+import RedactionDialog, { type RedactionSource } from "./redaction-dialog";
 
 const OVERVIEW_HREF = "/account/portfolio/";
 const maxSizeLabel = formatBytes(PORTFOLIO_FILE_MAX_BYTES);
@@ -54,6 +60,8 @@ type DraftItem = {
     existing?: PortfolioItem;
     name: string;
     file?: File;
+    /** Set once the current file was produced by the redaction editor. */
+    redacted?: boolean;
 };
 
 const blankItem = (): DraftItem => ({ key: crypto.randomUUID(), name: "" });
@@ -105,10 +113,7 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
         me?.account.identity_status === "student" || me?.account.identity_status === "senior";
     const selectedSchool = findSchoolByName(directory.schools, school);
     const programs = usePrograms(selectedSchool?.school_code);
-    const programOptions = useMemo(
-        () => programs.map((name) => ({ id: name, name })),
-        [programs]
-    );
+    const programOptions = useMemo(() => programs.map((name) => ({ id: name, name })), [programs]);
     const schoolOptions = useMemo<SchoolOption[]>(
         () =>
             (directory.schools ?? []).map((item) => ({
@@ -126,7 +131,7 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
         program: program.trim() ? null : "請輸入系所名稱。",
         items: items.map((item) => ({
             name: item.name.trim() ? null : "請輸入項目名稱。",
-            file: item.file || item.existing ? null : "請上傳 PDF 檔案。"
+            file: item.file || item.existing ? null : "請上傳 PDF 或圖片檔案。"
         }))
     };
     const valid =
@@ -138,26 +143,40 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
 
     const activeCompression = useRef<string | null>(null);
     const [compressing, setCompressing] = useState<string | null>(null);
+    const [redacting, setRedacting] = useState<{ key: string; source: RedactionSource } | null>(
+        null
+    );
 
     const updateItem = (key: string, update: Partial<DraftItem>) =>
         setItems((current) =>
             current.map((item) => (item.key === key ? { ...item, ...update } : item))
         );
 
-    async function pickFile(key: string, file: File) {
+    async function pickFile(key: string, picked: File) {
         if (activeCompression.current || saving) return;
-        const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
-        if (!isPdf) return setError("只能上傳 PDF 檔案。");
+        const image = isRedactableImage(picked);
+        if (!isPdfFile(picked) && !image) return setError("只能上傳 PDF 或 JPG、PNG、WebP 圖片。");
         setError(null);
-        if (file.size <= PORTFOLIO_FILE_MAX_BYTES) {
-            updateItem(key, { file });
-            return;
-        }
         activeCompression.current = key;
         setCompressing(key);
+        let file = picked;
+        try {
+            if (image) file = await imageToPdf(picked);
+        } catch {
+            setError("這張圖片無法讀取，請換一張或先轉成 PDF。");
+            activeCompression.current = null;
+            setCompressing(null);
+            return;
+        }
+        if (file.size <= PORTFOLIO_FILE_MAX_BYTES) {
+            updateItem(key, { file, redacted: false });
+            activeCompression.current = null;
+            setCompressing(null);
+            return;
+        }
         try {
             const compressed = await compressPortfolioPDF(file, PORTFOLIO_FILE_MAX_BYTES);
-            if (compressed) updateItem(key, { file: compressed });
+            if (compressed) updateItem(key, { file: compressed, redacted: false });
             else setError(`PDF 自動壓縮後仍超過 ${maxSizeLabel} 上限。`);
         } catch {
             setError("這份 PDF 無法自動壓縮，請確認檔案可開啟且沒有密碼保護。");
@@ -167,8 +186,18 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
         }
     }
 
-    function save(submit: boolean) {
+    function openRedaction(item: DraftItem) {
         if (activeCompression.current || saving) return;
+        if (item.file) setRedacting({ key: item.key, source: { file: item.file } });
+        else if (item.existing)
+            setRedacting({
+                key: item.key,
+                source: { itemID: item.existing.id, fileName: item.existing.file_name }
+            });
+    }
+
+    function save(submit: boolean) {
+        if (activeCompression.current || saving || redacting) return;
         setShowErrors(true);
         if (!valid) return;
         void run(async () => {
@@ -310,11 +339,21 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
                         檔案
                     </h2>
                     <p className="font-sans text-sm text-copy-muted">
-                        每個項目上傳一個 PDF，單檔上限 {maxSizeLabel}
-                        。超過時會自動將頁面轉成影像壓縮。
+                        每個項目上傳一個 PDF 或圖片（圖片會轉成 PDF），單檔上限 {maxSizeLabel}
+                        。超過時會自動將頁面轉成影像壓縮。上傳前可用「遮蔽個資」模糊姓名、身分證字號等資料。
                     </p>
                 </div>
-                {compressing && <p role="status">正在壓縮 PDF…</p>}
+                {compressing && <p role="status">正在處理檔案…</p>}
+                {redacting && (
+                    <RedactionDialog
+                        source={redacting.source}
+                        onClose={() => setRedacting(null)}
+                        onApply={(file) => {
+                            updateItem(redacting.key, { file, redacted: true });
+                            setRedacting(null);
+                        }}
+                    />
+                )}
                 <ol className="flex flex-col gap-4">
                     {items.map((item, index) => (
                         <ItemFields
@@ -326,6 +365,7 @@ function EditorForm({ portfolio }: { portfolio: Portfolio | null }) {
                             removable={items.length > 1 && !compressing}
                             onRename={(name) => updateItem(item.key, { name })}
                             onPickFile={(file) => pickFile(item.key, file)}
+                            onRedact={() => openRedaction(item)}
                             onRemove={() =>
                                 setItems((current) =>
                                     current.filter((other) => other.key !== item.key)
@@ -405,6 +445,7 @@ function ItemFields({
     disabled,
     onRename,
     onPickFile,
+    onRedact,
     onRemove
 }: {
     index: number;
@@ -414,11 +455,16 @@ function ItemFields({
     disabled: boolean;
     onRename: (name: string) => void;
     onPickFile: (file: File) => void;
+    onRedact: () => void;
     onRemove: () => void;
 }) {
     const label = `項目 ${index + 1}`;
     const current = item.file
-        ? { name: item.file.name, size: item.file.size, note: "尚未儲存" }
+        ? {
+              name: item.file.name,
+              size: item.file.size,
+              note: item.redacted ? "已遮蔽個資，尚未儲存" : "尚未儲存"
+          }
         : item.existing && {
               name: item.existing.file_name,
               size: item.existing.file_size_bytes,
@@ -447,7 +493,7 @@ function ItemFields({
                     onChange={(event) => onRename(event.target.value)}
                 />
             </Field>
-            <Field label="PDF 檔案" required error={errors?.file}>
+            <Field label="檔案" required error={errors?.file}>
                 <div className="flex flex-col gap-3">
                     {current && (
                         <p className="flex min-w-0 items-center gap-2 font-sans text-sm text-copy-muted">
@@ -458,12 +504,27 @@ function ItemFields({
                             </span>
                         </p>
                     )}
-                    <FileUpload
-                        accept={PORTFOLIO_FILE_ACCEPT}
-                        disabled={disabled}
-                        label={current ? "更換檔案" : "上傳 PDF"}
-                        onFileSelected={onPickFile}
-                    />
+                    <div className="flex flex-wrap items-center gap-3">
+                        <FileUpload
+                            accept={REDACTABLE_ACCEPT}
+                            disabled={disabled}
+                            label={current ? "更換檔案" : "上傳 PDF 或圖片"}
+                            onFileSelected={onPickFile}
+                        />
+                        {current && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="base"
+                                disabled={disabled}
+                                className="gap-2"
+                                onClick={onRedact}
+                            >
+                                <EyeOff aria-hidden className="size-5" />
+                                遮蔽個資
+                            </Button>
+                        )}
+                    </div>
                 </div>
             </Field>
         </li>
