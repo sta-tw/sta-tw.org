@@ -90,7 +90,6 @@ export interface AdminUser {
     school_identity_verified: boolean;
     identity_type: VerifiedIdentityType | null;
     account_status: AccountStatus;
-    email_verified: boolean;
     is_admin: boolean;
     is_admissions_moderator: boolean;
     last_login_at?: string;
@@ -169,16 +168,6 @@ export function updateUser(accountId: string, input: UpdateUserInput, mfaCode?: 
 export function resendActivation(accountId: string, mfaCode?: string) {
     return apiFetch<{ status: string; expires_at: string }>(
         `/api/v1/admin/users/${accountId}/resend-activation`,
-        { method: "POST", headers: mfaHeader(mfaCode) }
-    );
-}
-
-/** Re-sends the contact-email verification link for an active account whose
- * email is still unverified — separate from resendActivation, which is for
- * the pre-activation school-email link. */
-export function resendEmailVerification(accountId: string, mfaCode?: string) {
-    return apiFetch<{ status: string; expires_at: string }>(
-        `/api/v1/admin/users/${accountId}/resend-email-verification`,
         { method: "POST", headers: mfaHeader(mfaCode) }
     );
 }

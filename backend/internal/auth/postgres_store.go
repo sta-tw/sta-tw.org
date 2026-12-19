@@ -29,9 +29,9 @@ func (s *PostgresStore) CreateAccount(ctx context.Context, username string, emai
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO accounts (username, email_ciphertext, email_lookup_hash, password_hash)
 		VALUES ($1, $2, $3, $4)
-		RETURNING id::text, username, identity_status, account_status, email_verified_at IS NOT NULL
+		RETURNING id::text, username, identity_status, account_status
 	`, username, emailCiphertext, emailLookupHash, passwordHash).Scan(
-		&idText, &account.Username, &account.IdentityStatus, &account.AccountStatus, &account.EmailVerified,
+		&idText, &account.Username, &account.IdentityStatus, &account.AccountStatus,
 	)
 	if err != nil {
 		return Account{}, mapStoreError(err)
@@ -49,9 +49,9 @@ func (s *PostgresStore) CreatePendingAccount(ctx context.Context, username strin
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO accounts (username, email_ciphertext, email_lookup_hash, school_email_ciphertext, school_email_lookup_hash, password_hash, account_status)
 		VALUES ($1, $2, $3, $4, $5, $6, 'pending_verification')
-		RETURNING id::text, username, identity_status, account_status, email_verified_at IS NOT NULL
+		RETURNING id::text, username, identity_status, account_status
 	`, username, emailCiphertext, emailLookupHash, schoolEmailCiphertext, schoolEmailLookupHash, passwordHash).Scan(
-		&idText, &account.Username, &account.IdentityStatus, &account.AccountStatus, &account.EmailVerified,
+		&idText, &account.Username, &account.IdentityStatus, &account.AccountStatus,
 	)
 	if err != nil {
 		return Account{}, mapStoreError(err)
@@ -68,10 +68,10 @@ func (s *PostgresStore) FindAccountByUsername(ctx context.Context, username stri
 	var account Account
 	var passwordHash string
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, username, identity_status, account_status, email_verified_at IS NOT NULL, password_hash
+		SELECT id::text, username, identity_status, account_status, password_hash
 		FROM accounts
 		WHERE username = $1
-	`, username).Scan(&idText, &account.Username, &account.IdentityStatus, &account.AccountStatus, &account.EmailVerified, &passwordHash)
+	`, username).Scan(&idText, &account.Username, &account.IdentityStatus, &account.AccountStatus, &passwordHash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, "", ErrNotFound
 	}
@@ -89,10 +89,10 @@ func (s *PostgresStore) FindAccountByID(ctx context.Context, accountID uuid.UUID
 	var idText string
 	var account Account
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, username, identity_status, account_status, email_verified_at IS NOT NULL
+		SELECT id::text, username, identity_status, account_status
 		FROM accounts
 		WHERE id = $1
-	`, accountID).Scan(&idText, &account.Username, &account.IdentityStatus, &account.AccountStatus, &account.EmailVerified)
+	`, accountID).Scan(&idText, &account.Username, &account.IdentityStatus, &account.AccountStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, ErrNotFound
 	}
@@ -132,7 +132,7 @@ func (s *PostgresStore) FindActiveSession(ctx context.Context, tokenHash []byte,
 	var sessionIDText, accountIDText string
 	err := s.pool.QueryRow(ctx, `
 		SELECT s.id::text, s.account_id::text, s.csrf_token_hash, s.expires_at,
-		       a.username, a.identity_status, a.account_status, a.email_verified_at IS NOT NULL
+		       a.username, a.identity_status, a.account_status
 		FROM account_sessions s
 		JOIN accounts a ON a.id = s.account_id
 		WHERE s.token_hash = $1
@@ -140,7 +140,7 @@ func (s *PostgresStore) FindActiveSession(ctx context.Context, tokenHash []byte,
 		  AND s.expires_at > $2
 	`, tokenHash, now).Scan(
 		&sessionIDText, &accountIDText, &session.CSRFHash, &session.ExpiresAt,
-		&session.Account.Username, &session.Account.IdentityStatus, &session.Account.AccountStatus, &session.Account.EmailVerified,
+		&session.Account.Username, &session.Account.IdentityStatus, &session.Account.AccountStatus,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, ErrNotFound
@@ -212,13 +212,13 @@ func (s *PostgresStore) FindAccountByOAuthSubjectHashes(ctx context.Context, pro
 	var account Account
 	var matched []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT a.id::text, a.username, a.identity_status, a.account_status, a.email_verified_at IS NOT NULL,
+		SELECT a.id::text, a.username, a.identity_status, a.account_status,
 		       o.provider_subject_hash
 		FROM oauth_identities o
 		JOIN accounts a ON a.id = o.account_id
 		WHERE o.provider = $1 AND o.provider_subject_hash = ANY($2)
 	`, provider, providerSubjectHashes).Scan(
-		&idText, &account.Username, &account.IdentityStatus, &account.AccountStatus, &account.EmailVerified, &matched,
+		&idText, &account.Username, &account.IdentityStatus, &account.AccountStatus, &matched,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, nil, ErrNotFound
@@ -281,75 +281,6 @@ func (s *PostgresStore) ConsumeOAuthState(ctx context.Context, provider string, 
 	return state, nil
 }
 
-func (s *PostgresStore) CreateEmailVerificationChallenge(ctx context.Context, accountID uuid.UUID, tokenHash []byte, expiresAt time.Time) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `UPDATE email_verification_challenges SET consumed_at = CURRENT_TIMESTAMP WHERE account_id = $1 AND consumed_at IS NULL`, accountID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO email_verification_challenges (account_id, token_hash, expires_at) VALUES ($1, $2, $3)`, accountID, tokenHash, expiresAt); err != nil {
-		return mapStoreError(err)
-	}
-	return tx.Commit(ctx)
-}
-
-func (s *PostgresStore) ConsumeEmailVerificationChallenge(ctx context.Context, accountID uuid.UUID, tokenHash []byte, now time.Time) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	var challengeID uuid.UUID
-	err = tx.QueryRow(ctx, `
-		SELECT id FROM email_verification_challenges
-		WHERE account_id = $1 AND token_hash = $2 AND consumed_at IS NULL AND expires_at > $3
-		ORDER BY created_at DESC LIMIT 1 FOR UPDATE
-	`, accountID, tokenHash, now).Scan(&challengeID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrExpired
-	}
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE email_verification_challenges SET consumed_at = $2 WHERE id = $1`, challengeID, now); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, $2), updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND account_status = 'active'`, accountID, now); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
-func (s *PostgresStore) ConsumeEmailVerificationToken(ctx context.Context, tokenHash []byte, now time.Time) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	var challengeID, accountID uuid.UUID
-	err = tx.QueryRow(ctx, `
-		SELECT id, account_id FROM email_verification_challenges
-		WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > $2
-		ORDER BY created_at DESC LIMIT 1 FOR UPDATE
-	`, tokenHash, now).Scan(&challengeID, &accountID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrExpired
-	}
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE email_verification_challenges SET consumed_at = $2 WHERE id = $1`, challengeID, now); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, $2), updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND account_status = 'active'`, accountID, now); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
 // --- session management --------------------------------------------------
 
 func (s *PostgresStore) ListActiveSessions(ctx context.Context, accountID uuid.UUID, now time.Time) ([]SessionSummary, error) {
@@ -410,6 +341,25 @@ func (s *PostgresStore) LookupAccountIDByEmailHashes(ctx context.Context, emailL
 		return uuid.Nil, fmt.Errorf("lookup account by email hash: %w", err)
 	}
 	return id, nil
+}
+
+// LookupAccountByEmailHashes finds the account holding one of the given
+// email lookup hashes regardless of its status. Unlike
+// LookupAccountIDByEmailHashes it is for staff flows that must know an address
+// is taken even when the account is suspended or not yet activated.
+func (s *PostgresStore) LookupAccountByEmailHashes(ctx context.Context, emailLookupHashes [][]byte) (ExistingAccount, error) {
+	var existing ExistingAccount
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, username, account_status FROM accounts WHERE email_lookup_hash = ANY($1)
+		ORDER BY created_at LIMIT 1
+	`, emailLookupHashes).Scan(&existing.ID, &existing.Username, &existing.AccountStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ExistingAccount{}, ErrNotFound
+	}
+	if err != nil {
+		return ExistingAccount{}, fmt.Errorf("lookup account by email hash: %w", err)
+	}
+	return existing, nil
 }
 
 func (s *PostgresStore) CreatePasswordResetChallenge(ctx context.Context, accountID uuid.UUID, tokenHash []byte, expiresAt time.Time, activatesAccount bool) error {
@@ -711,12 +661,12 @@ func (s *PostgresStore) FindAccountByServiceToken(ctx context.Context, tokenHash
 	var account Account
 	var tokenID uuid.UUID
 	err := s.pool.QueryRow(ctx, `
-		SELECT t.id, a.id::text, a.username, a.identity_status, a.account_status, a.email_verified_at IS NOT NULL
+		SELECT t.id, a.id::text, a.username, a.identity_status, a.account_status
 		FROM account_api_tokens t
 		JOIN account_roles r ON r.account_id = t.account_id AND r.role = 'service'
 		JOIN accounts a ON a.id = t.account_id AND a.account_status = 'active'
 		WHERE t.token_hash = $1 AND t.revoked_at IS NULL
-	`, tokenHash).Scan(&tokenID, &idText, &account.Username, &account.IdentityStatus, &account.AccountStatus, &account.EmailVerified)
+	`, tokenHash).Scan(&tokenID, &idText, &account.Username, &account.IdentityStatus, &account.AccountStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, ErrNotFound
 	}

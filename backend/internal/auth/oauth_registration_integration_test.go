@@ -29,7 +29,7 @@ func TestOAuthRegistrationTransaction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if account.AccountStatus != test.status || account.IdentityStatus != test.identity || account.EmailVerified {
+			if account.AccountStatus != test.status || account.IdentityStatus != test.identity {
 				t.Fatalf("unexpected account: %+v", account)
 			}
 			var identities, outbox, challenges, verifications int

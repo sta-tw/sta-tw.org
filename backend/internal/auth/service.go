@@ -239,77 +239,6 @@ func (s *Service) CanManageAdmissions(ctx context.Context, accountID uuid.UUID) 
 	return store.IsAdmissionsModerator(ctx, accountID)
 }
 
-func (s *Service) EmailVerificationConfigured() bool {
-	if s == nil {
-		return false
-	}
-	_, ok := s.store.(EmailVerificationStore)
-	return ok && s.emailNotifier != nil
-}
-
-func (s *Service) IssueEmailVerification(ctx context.Context, accountID uuid.UUID) (time.Time, error) {
-	store, ok := s.store.(EmailVerificationStore)
-	if !ok || s.emailNotifier == nil {
-		return time.Time{}, ErrNotConfigured
-	}
-	if accountID == uuid.Nil {
-		return time.Time{}, ErrRateLimited
-	}
-	allowed, err := s.rateAllowed(ctx, s.emailLimiter, "auth-email-verification", accountID.String(), 3, 10*time.Minute)
-	if err != nil {
-		return time.Time{}, err
-	}
-	if !allowed {
-		return time.Time{}, ErrRateLimited
-	}
-	token, err := NewOpaqueToken(32)
-	if err != nil {
-		return time.Time{}, err
-	}
-	expiresAt := s.now().UTC().Add(30 * time.Minute)
-	if err := store.CreateEmailVerificationChallenge(ctx, accountID, HashOpaqueToken(token), expiresAt); err != nil {
-		return time.Time{}, err
-	}
-	link := s.publicBaseURL + "/verify-email?token=" + url.QueryEscape(token)
-	textBody := "請在 30 分鐘內點擊以下連結完成信箱驗證：\n" + link
-	htmlBody := email.EmailVerificationEmail(email.EmailVerificationEmailData{
-		LogoURL:   s.publicBaseURL + "/logo.svg",
-		VerifyURL: link,
-	})
-	// A new challenge invalidates the previous one. The outbox key therefore
-	// must also change for every challenge; minute-level keys could suppress a
-	// resend while leaving the user with a token that was never delivered.
-	dedupKey := "email-verification:" + accountID.String() + ":" + hex.EncodeToString(HashOpaqueToken(token))
-	if err := s.emailNotifier.EnqueueEmailForAccount(ctx, accountID, dedupKey, "[特殊選才資源網] 信箱驗證信", textBody, htmlBody, "email_verification"); err != nil {
-		return time.Time{}, err
-	}
-	return expiresAt, nil
-}
-
-func (s *Service) ConfirmEmailVerification(ctx context.Context, accountID uuid.UUID, token string) error {
-	store, ok := s.store.(EmailVerificationStore)
-	if !ok {
-		return ErrNotConfigured
-	}
-	token = strings.TrimSpace(token)
-	if token == "" || len(token) > 512 {
-		return ErrInvalidInput
-	}
-	return store.ConsumeEmailVerificationChallenge(ctx, accountID, HashOpaqueToken(token), s.now().UTC())
-}
-
-func (s *Service) ConfirmEmailVerificationToken(ctx context.Context, token string) error {
-	store, ok := s.store.(EmailVerificationTokenStore)
-	if !ok {
-		return ErrNotConfigured
-	}
-	token = strings.TrimSpace(token)
-	if token == "" || len(token) > 512 {
-		return ErrInvalidInput
-	}
-	return store.ConsumeEmailVerificationToken(ctx, HashOpaqueToken(token), s.now().UTC())
-}
-
 // PasswordResetConfigured reports whether the store and notifier support the
 // native password-reset flow.
 func (s *Service) PasswordResetConfigured() bool {
@@ -359,6 +288,21 @@ func (s *Service) RequestPasswordReset(ctx context.Context, rawEmail string, req
 // the caller: an admin picking a specific account is entitled to know it
 // failed, since there's no enumeration risk in confirming an account they
 // already administer exists.
+// AccountByEmail returns the account that already holds rawEmail as its
+// contact address, in any status, or ErrNotFound. It is for staff review
+// flows only; public endpoints must not reveal whether an address is taken.
+func (s *Service) AccountByEmail(ctx context.Context, rawEmail string) (ExistingAccount, error) {
+	store, ok := s.store.(AccountEmailLookupStore)
+	if !ok || s.lookupHasher == nil {
+		return ExistingAccount{}, ErrNotConfigured
+	}
+	normalized, err := normalizeAndValidateEmail(rawEmail)
+	if err != nil {
+		return ExistingAccount{}, ErrNotFound
+	}
+	return store.LookupAccountByEmailHashes(ctx, s.lookupHasher.Candidates(normalized))
+}
+
 func (s *Service) RequestPasswordResetForAccount(ctx context.Context, accountID uuid.UUID) error {
 	store, ok := s.store.(PasswordResetStore)
 	if !ok || s.emailNotifier == nil {

@@ -69,7 +69,6 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/users/{accountID}", h.getUser)
 	mux.HandleFunc("PUT /api/v1/admin/users/{accountID}", h.updateUser)
 	mux.HandleFunc("POST /api/v1/admin/users/{accountID}/resend-activation", h.resendActivation)
-	mux.HandleFunc("POST /api/v1/admin/users/{accountID}/resend-email-verification", h.resendEmailVerification)
 	mux.HandleFunc("POST /api/v1/admin/users/{accountID}/suspend", h.suspendUser)
 	mux.HandleFunc("POST /api/v1/admin/users/{accountID}/reinstate", h.reinstateUser)
 	mux.HandleFunc("POST /api/v1/admin/users/{accountID}/force-logout", h.forceLogoutUser)
